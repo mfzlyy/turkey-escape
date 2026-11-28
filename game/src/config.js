@@ -74,6 +74,7 @@ export const SCORE = {
   corn: 25,
   lungeDodge: 250,
   sneak: 400,
+  trick: 600,
   knifeDodge: 100,
   timedPass: 60,
   stageClear: 500,

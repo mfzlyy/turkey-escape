@@ -5,7 +5,7 @@ import { TURKEY } from './config.js';
 
 export function createTurkey() {
   return {
-    x: 0, y: 0, vy: 0, speed: TURKEY.cruise, onGround: true, ducking: false, hidden: false, hideSpot: null,
+    x: 0, y: 0, vy: 0, speed: TURKEY.cruise, onGround: true, ducking: false, hidden: false, disguised: false, hideSpot: null,
     feathers: TURKEY.feathers, stamina: TURKEY.staminaMax, invulnerable: 0, stumble: 0, flapped: false,
     coyote: 0, jumpBuffer: 0, cycle: 0, sprinting: false, braking: false, flapTime: 0, landTime: 0, bounce: 0, hurt: 0,
   };

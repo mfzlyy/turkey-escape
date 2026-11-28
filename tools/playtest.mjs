@@ -4,9 +4,10 @@
 // with the autopilot's decisions turned into key presses (pausing and muting along the way) to
 // an ending, restarts from the end screen, tests each control on its own, lets a run end in a
 // capture, retries the same course and deals a new one, quits to the title, checks that ?seed
-// alone pins one course for every run and restart, and reports page errors and any request that
-// leaves the game.
-//   node tools/playtest.mjs [--base http://localhost:8080/] [--out /tmp/playtest] [--seed 4242]
+// alone pins one course for every run and restart, plays the pumpkin disguise both right (leave
+// when his back turns) and wrong (move while he stares), and reports page errors and any request
+// that leaves the game.
+//   node tools/playtest.mjs [--base http://localhost:8080/] [--out /tmp/playtest] [--seed 4332]
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,8 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
 const base = option('base', 'http://localhost:8080/');
 const out = option('out', '/tmp/playtest');
-const seed = option('seed', '4242');
+// A course on which run A meets every hazard kind and a pumpkin patch (re-pick if the course rules change).
+const seed = option('seed', '4332');
 const port = 9334;
 mkdirSync(out, { recursive: true });
 
@@ -123,6 +125,8 @@ const BOT = `(async () => {
       flop: s.farmer.mode === 'stunned' && s.farmer.faceplant,
       hidden: s.turkey.hidden,
       search: s.farmer.mode === 'search',
+      doorOpen: s.phase === 'escaped' && s.phaseTime > 0.35,
+      doorSlam: s.phase === 'escaped' && s.phaseTime > 1.1,
       hint: view.some((e) => e.hint && !e.passed),
     };
     return { c: window.__bot ? window.__bot(s) : null, screen: window.__probe.screen(), phase: s.phase, ended: s.ended, time: s.time, stage: s.stageIndex, feathers: s.turkey.feathers, gap: s.farmer.gap, flags };
@@ -220,8 +224,16 @@ await tap('Enter');
 await sleep(120);
 check('keyboard Down Down Enter turns sound off', (await muted()) === true);
 await snap('title-sound-off');
+await tap('ArrowUp');
+const lastSound = async () => (await evaluate('window.__probe.sounds()')).at(-1);
+const mutedMove = await lastSound();
+await tap('ArrowDown');
 await click(1072, 525);
 check('click SOUND turns it back on', (await muted()) === false);
+await tap('ArrowUp');
+const heardMove = await lastSound();
+await tap('ArrowDown');
+check('effects go silent while muted and play again once unmuted', mutedMove?.name === 'move' && !mutedMove.audible && heardMove?.name === 'move' && heardMove.audible, `${JSON.stringify(mutedMove)} then ${JSON.stringify(heardMove)}`);
 await tap('KeyM');
 await sleep(100);
 const mOff = await muted();
@@ -395,7 +407,14 @@ await tap('Enter');
 await sleep(300);
 await evaluate('window.__startBot({ skill: 1, hide: false, reaction: 0.22, jitter: 0.06, seed: 21 })');
 let firstLife = null;
+const opening = new Set();
 const runD = await playRun('D', async (info) => {
+  for (const at of [2.5, 4, 6, 10]) {
+    if (info.time >= at && !opening.has(at)) {
+      opening.add(at);
+      await snap(`D-opening-${at}s`);
+    }
+  }
   if (!firstLife && info.time >= 30) {
     firstLife = await evaluate("(() => { const s = window.__probe.state(); return { jumped: s.cleared.has('jump'), ducked: s.cleared.has('duck'), feathers: s.turkey.feathers, metres: Math.round(s.turkey.x / 40), stage: s.stageIndex + 1, banner: s.banner }; })()");
     await snap('D-30s');
@@ -404,6 +423,8 @@ const runD = await playRun('D', async (info) => {
 check('first 30 s of an ordinary run: first jump and duck cleared, still running', firstLife?.jumped && firstLife.ducked && firstLife.feathers > 0, JSON.stringify(firstLife));
 const stateD = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result }; })()');
 check('an ordinary keyboard route (no hiding, human timing) escapes', stateD.result?.escaped, stateD.result ? `${stateD.result.escaped ? 'ESCAPED' : 'CAUGHT'} in ${stateD.result.time.toFixed(1)} s, feathers ${stateD.result.feathers}, grade ${stateD.result.grade}` : 'no result');
+const escapeSound = (await evaluate('window.__probe.sounds()')).find((s) => s.name === 'escaped');
+check('the back-door escape passed through its open and slam frames, with its door cue heard (unmuted)', Boolean(runD.seen.doorOpen && runD.seen.doorSlam && escapeSound?.audible && !(await muted())), `door open at ${runD.seen.doorOpen?.toFixed(1)} s, slam at ${runD.seen.doorSlam?.toFixed(1)} s, cue ${JSON.stringify(escapeSound)}`);
 await snap('D-end');
 
 // Fixed seed, as a player uses it: ?seed=N with no ?rotate pins the course for every run, and
@@ -439,6 +460,67 @@ await sleep(700);
 await tap('KeyR');
 const fixedRetry = await evaluate('window.__probe.course()');
 check('end-screen R on a pinned course replays it', (await screen()) === 'play' && fixedRetry.seed === 777 && fixedRetry.tries === fixedNew.tries + 1, `try ${fixedRetry.tries}`);
+await releaseAll();
+
+// The pumpkin trick, played with real keys on the normal game. The autopilot (never hiding)
+// only carries Gus to the first pumpkin patch; from there the keys are pressed by hand: ↓ to
+// become a pumpkin, then → either when the farmer's back is turned (the trick works) or while he
+// is staring (too soon: he knows it is Gus and dives again).
+const probe = (expression) => evaluate(`(() => { const s = window.__probe.state(); return ${expression}; })()`);
+async function toPatch() {
+  await evaluate(BOT);
+  await evaluate('window.__startBot({ skill: 1, seed: 5, hide: false })');
+  for (let i = 0; i < 2000 && !(await probe("s.hideCandidate?.kind === 'patch'")); i += 1) {
+    const info = await evaluate('window.__decide()');
+    if (info.c) await press(info.c);
+    await sleep(8);
+  }
+  await evaluate('window.__bot = null');
+  await releaseAll();
+  return probe('({ t: s.time, gap: Math.round(s.farmer.gap), stage: s.stageIndex })');
+}
+const waitFor = async (expression, ms = 9000) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await probe(expression)) return true;
+    await sleep(16);
+  }
+  return false;
+};
+const reached = await toPatch();
+await tap('ArrowDown', 60);
+await frames();
+const squat = await probe('({ disguised: s.turkey.disguised, hidden: s.turkey.hidden, mode: s.farmer.mode })');
+check('↓ at a marked pumpkin patch turns Gus into a pumpkin within the first 10 s', squat.disguised && squat.hidden && reached.t < 10, `at ${reached.t.toFixed(1)} s, farmer ${reached.gap} px behind, then ${squat.mode}`);
+const stared = await waitFor("s.farmer.mode === 'search' && s.farmer.facing === 1 && s.turkey.disguised");
+await snap('P-stared');
+const stillPumpkin = stared && (await waitFor("s.farmer.mode === 'search' && s.farmer.facing === -1"));
+check('he comes over and stares at the pumpkin; holding still fools him', stared && stillPumpkin && (await probe('s.turkey.disguised')), '');
+await snap('P-back-turned');
+await tap('ArrowRight', 60);
+await frames();
+const trick = await probe('({ tricks: s.stats.tricks, hidden: s.turkey.hidden, mode: s.farmer.mode, gap: s.farmer.gap })');
+await sleep(900);
+const after = await probe('({ gap: s.farmer.gap, mode: s.farmer.mode })');
+check('→ when his back turns: PUMPKIN TRICK, he is baffled and Gus gains ground', trick.tricks === 1 && !trick.hidden && trick.mode === 'confused' && after.gap > trick.gap + 60, `gap ${Math.round(trick.gap)} → ${Math.round(after.gap)} px`);
+await snap('P-trick');
+await tap('KeyP');
+await frames();
+await tap('KeyR');
+await frames();
+await toPatch();
+await tap('ArrowDown', 60);
+await frames();
+await waitFor("s.farmer.mode === 'search' && s.farmer.facing === 1 && s.farmer.lookAge > 0.2");
+await tap('ArrowRight', 60);
+await frames();
+const unmasked = await probe("({ tricks: s.stats.tricks, hidden: s.turkey.hidden, mode: s.farmer.mode, popup: s.fx.popups.some((p) => p.text === \"THAT'S NO PUMPKIN!\") })");
+await snap('P-unmasked');
+check('→ while he stares: unmasked, no trick, and he winds up to dive again', unmasked.tricks === 0 && !unmasked.hidden && unmasked.mode === 'windup' && unmasked.popup, JSON.stringify(unmasked));
+const patchesUsed = await probe("s.course.entities.filter((e) => e.kind === 'patch' && e.used).length");
+await tap('ArrowDown', 60);
+await frames();
+check('a used patch cannot be farmed again', !(await probe('s.turkey.disguised')) && patchesUsed >= 1);
 await releaseAll();
 
 await sleep(300);

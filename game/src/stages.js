@@ -13,7 +13,7 @@ export const STAGES = [
     throwEvery: [6.5, 9.5],
     spacing: [560, 440],
     patterns: ['fence', 'pumpkins', 'mud', 'barrow', 'laundry', 'fenceLaundry', 'hayHide', 'doubleFence', 'mudLaundry'],
-    opening: ['fence', 'laundry', 'hayHide', 'pumpkins'],
+    opening: ['fence', 'pumpkinPatch', 'laundry', 'hayHide', 'pumpkins'],
     palette: { sky: ['#ffd9a0', '#f39a4c', '#c9532e'], ground: '#8a4f2a', groundTop: '#b8742f', accent: '#e8b04a', shade: '#5e2f1d' },
   },
   {
@@ -25,7 +25,7 @@ export const STAGES = [
     farmerSpeed: 412,
     throwEvery: [5.5, 8],
     spacing: [520, 400],
-    patterns: ['barrel', 'beam', 'forks', 'crateHide', 'beamForks', 'barrelBeam', 'hayHide', 'doubleBarrel'],
+    patterns: ['barrel', 'beam', 'forks', 'crateHide', 'beamForks', 'barrelBeam', 'hayHide', 'doubleBarrel', 'pumpkinPatch'],
     opening: ['beam', 'barrel', 'crateHide'],
     palette: { wall: '#5b1f1c', wallDark: '#3b1213', floor: '#7a4b22', floorTop: '#d9a64a', light: '#ffcf73', moon: '#7fb2d9', shade: '#240b0d' },
   },

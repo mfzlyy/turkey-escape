@@ -6,6 +6,7 @@
 import { chopperDrop, HAZARDS, ovenPhase } from '../hazards.js';
 import { drawCarvingKnife } from './farmerArt.js';
 import { box, circle, clamp01, ellipse, glow, INK, inked, limb, poly, TAU } from './ink.js';
+import { drawText } from './lettering.js';
 
 const WOOD = '#a86b37';
 const WOOD_DARK = '#7a4722';
@@ -18,7 +19,11 @@ function fence(ctx, x, g, e) {
     return;
   }
   for (const px of [x + 6, x + 74]) box(ctx, WOOD, px, g - 82, 16, 82, 4, 4);
-  for (const y of [g - 70, g - 38]) box(ctx, '#c4874a', x - 4, y, 104, 15, 4, 4);
+  for (const y of [g - 70, g - 38]) {
+    box(ctx, '#c4874a', x - 4, y, 104, 15, 4, 4);
+    // A moonlit top edge, so the jumpable fence reads against the night farmyard.
+    limb(ctx, '#ffe9b8', [x, y + 3, x + 96, y + 3], 3, 0);
+  }
   ctx.strokeStyle = 'rgba(42,18,10,0.35)';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -409,7 +414,30 @@ function table(ctx, x, g, e) {
   limb(ctx, '#d7473a', [x + 128, top - 18, x + 156, top - 18], 3, 0);
 }
 
-const BACK = { fence, pumpkins, barrow, mud, barrel, forks, pan: roastPan, rollingPin, oven: ovenBody, chopper: chopperBack, hay, crate, table };
+/**
+ * A pumpkin patch, clearly marked as a place to play pumpkin: a dark soil mound, a row of
+ * pumpkins with one gap the size of a turkey, a dashed chalk ring and a hand-painted sign.
+ */
+function patch(ctx, x, g, e) {
+  ellipse(ctx, '#3a2414', x + 88, g + 4, 100, 16, 0, 4);
+  ctx.save();
+  ctx.setLineDash([10, 8]);
+  ellipse(ctx, null, x + 88, g + 2, 112, 22, 0, 0);
+  ctx.strokeStyle = e.used ? 'rgba(255,240,200,0.25)' : '#ffd27a';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+  for (const [px, r, tint] of [[x + 18, 22, '#d9622a'], [x + 156, 24, '#e8772e'], [x + 128, 16, '#f19a3a']]) pumpkin(ctx, px, g - r * 0.8, r, tint);
+  box(ctx, '#7a4722', x + 164, g - 118, 10, 118, 3, 4);
+  ctx.save();
+  ctx.translate(x + 169, g - 120);
+  ctx.rotate(-0.08);
+  box(ctx, '#e9c46a', -50, -34, 100, 34, 5, 4);
+  drawText(ctx, 'PUMPKINS', 0, -17, { size: 14, align: 'center', fill: '#7a1f16', shadow: 0, outline: 0, ink: '#7a1f16' });
+  ctx.restore();
+}
+
+const BACK = { fence, pumpkins, barrow, mud, barrel, forks, pan: roastPan, rollingPin, oven: ovenBody, chopper: chopperBack, hay, crate, table, patch };
 const FRONT = { laundry, beam, knifeRack, oven: ovenFlames, chopper: chopperBlade };
 
 /** Drawn before Gus: things on the floor and against the wall. */

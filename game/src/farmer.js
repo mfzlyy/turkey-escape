@@ -18,7 +18,7 @@ export const MODE_CONFUSED = 'confused';
 export function createFarmer() {
   return {
     gap: FARMER.startGap, mode: MODE_CHASE, timer: 0, speed: 0, facing: 1, cycle: 0, sees: false,
-    lungeCooldown: 2, throwCooldown: 5, throwHigh: true, searchTimer: 0, lookTimer: 0, faceplant: false,
+    lungeCooldown: 2, throwCooldown: 5, throwHigh: true, searchTimer: 0, lookTimer: 0, lookAge: 0, faceplant: false,
   };
 }
 
@@ -134,9 +134,11 @@ export function stepFarmer(farmer, dt, turkey, stage, rng, hooks) {
     case MODE_SEARCH:
       farmer.searchTimer -= dt;
       farmer.lookTimer -= dt;
+      farmer.lookAge += dt;
       if (farmer.lookTimer <= 0) {
         farmer.facing = -farmer.facing;
         farmer.lookTimer = farmer.facing === 1 ? FARMER.searchLook[0] : FARMER.searchLook[1];
+        farmer.lookAge = 0;
         hooks.event('look');
       }
       if (farmer.searchTimer <= 0) {
@@ -163,6 +165,15 @@ export function stepFarmer(farmer, dt, turkey, stage, rng, hooks) {
   const sees = looking && farmer.gap < stage.sight;
   if (sees && !farmer.sees && farmer.mode === MODE_CHASE) hooks.event('spotted');
   farmer.sees = sees;
+}
+
+/**
+ * Gus squatted in a pumpkin patch as a pumpkin. Seen or not, the farmer comes over to stare at
+ * the odd pumpkin (he searches the patch); a stunned or grabbing farmer just carries on.
+ */
+export function noticeDisguise(farmer) {
+  if (farmer.mode === MODE_STUNNED || farmer.mode === MODE_GRAB) return;
+  setMode(farmer, MODE_APPROACH);
 }
 
 /** Gus ducked into a hiding place: did the farmer see him do it? */

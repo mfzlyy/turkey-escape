@@ -16,8 +16,8 @@ const TIPS = {
   laundry: DUCK_TIP, beam: DUCK_TIP, knifeRack: DUCK_TIP,
   oven: 'TIP: HOLD ← TILL THE OVEN SHUTS',
   chopper: 'TIP: GO UNDER WHILE THE KNIFE IS UP',
-  knifeHigh: 'TIP: RED LINE HIGH = ↓ DUCK',
-  knifeLow: 'TIP: RED LINE LOW = JUMP',
+  knifeHigh: 'TIP: HIGH RED LINE MEANS ↓ DUCK',
+  knifeLow: 'TIP: LOW RED LINE MEANS JUMP',
   dive: 'TIP: WHEN HE SHOUTS ! JUMP HIS DIVE',
   grab: 'TIP: HOLD → TO DASH CLEAR OF HIM',
   found: 'TIP: HIDE ONLY WHILE UNSEEN',
@@ -29,7 +29,7 @@ export function tipFor(cause) {
 }
 
 export function createStats() {
-  return { corn: 0, sneaks: 0, flops: 0, knifeDodges: 0, hits: 0, timedPasses: 0, golden: 0, bestStreak: 0 };
+  return { corn: 0, sneaks: 0, tricks: 0, flops: 0, knifeDodges: 0, hits: 0, timedPasses: 0, golden: 0, bestStreak: 0 };
 }
 
 export function distanceMetres(x) {

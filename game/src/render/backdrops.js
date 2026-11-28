@@ -60,29 +60,34 @@ function farmhouse(ctx, sx, base) {
 }
 
 function farmyard(ctx, camX, x0, x1, t) {
+  // Midnight: an indigo sky, a huge harvest moon, cold hills and the farmhouse's warm porch.
   const sky = ctx.createLinearGradient(0, 0, 0, G);
-  sky.addColorStop(0, '#ffd59a');
-  sky.addColorStop(0.55, '#f6a35a');
-  sky.addColorStop(1, '#e06a3a');
+  sky.addColorStop(0, '#0e1236');
+  sky.addColorStop(0.6, '#262b66');
+  sky.addColorStop(1, '#4a3a6e');
   ctx.fillStyle = sky;
   ctx.fillRect(x0, 0, x1 - x0, G);
-  glow(ctx, 980, 330, 260, 'rgba(255,240,190,0.7)');
-  circle(ctx, '#fff1c4', 980, 330, 78, 0);
+  ctx.fillStyle = 'rgba(255,244,214,0.8)';
+  for (let s = 0; s < 60; s += 1) ctx.fillRect(hash01(s * 3) * 1280, hash01(s * 7 + 2) * 330, 2, 2);
+  glow(ctx, 900, 230, 330, 'rgba(255,232,170,0.4)');
+  circle(ctx, '#ffeab4', 900, 230, 120, 0);
+  circle(ctx, 'rgba(226,196,140,0.6)', 862, 206, 22, 0);
+  circle(ctx, 'rgba(226,196,140,0.6)', 940, 262, 15, 0);
   repeat(camX, 0.06, 760, x0, x1, (i, sx) => {
     const y = 90 + hash01(i * 3) * 120;
-    ctx.fillStyle = 'rgba(255,233,205,0.85)';
+    ctx.fillStyle = 'rgba(120,128,190,0.35)';
     for (const [dx, dy, r] of [[0, 0, 34], [40, -14, 42], [86, 0, 32], [44, 10, 30]]) {
       ctx.beginPath();
       ctx.arc(sx + dx, y + dy, r, 0, TAU);
       ctx.fill();
     }
   });
-  ridge(ctx, camX, 0.12, x0, x1, 455, 30, '#eea36a', 0);
+  ridge(ctx, camX, 0.12, x0, x1, 455, 30, '#2e3470', 0);
   repeat(camX, 0.22, 1700, x0, x1, (i, sx) => farmhouse(ctx, sx + 200, 470));
-  ridge(ctx, camX, 0.32, x0, x1, 505, 22, '#d97f45', 900);
+  ridge(ctx, camX, 0.32, x0, x1, 505, 22, '#3a2f5a', 900);
   const haze = ctx.createLinearGradient(0, 380, 0, 560);
-  haze.addColorStop(0, 'rgba(255,226,180,0)');
-  haze.addColorStop(1, 'rgba(255,226,180,0.35)');
+  haze.addColorStop(0, 'rgba(140,150,220,0)');
+  haze.addColorStop(1, 'rgba(140,150,220,0.25)');
   ctx.fillStyle = haze;
   ctx.fillRect(x0, 380, x1 - x0, 180);
   repeat(camX, 0.55, 240, x0, x1, (i, sx) => {
@@ -101,7 +106,27 @@ function farmyard(ctx, camX, x0, x1, t) {
     ctx.lineTo(x1, y);
     ctx.stroke();
   }
-  ground(ctx, camX, x0, x1, '#7a4324', '#d79b45', '#5e321a');
+  ground(ctx, camX, x0, x1, '#4a2c1c', '#8a6a4a', '#2e1a10');
+  printGouges(ctx, camX, x0, x1, 'rgba(190,160,120,0.28)');
+}
+
+/** Block-print gouges across the dirt: short carved strokes that give the ground grain and place. */
+function printGouges(ctx, camX, x0, x1, color) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  repeat(camX, 1, 60, x0, x1, (i, sx) => {
+    for (let row = 0; row < 4; row += 1) {
+      const r = hash01(i * 7 + row * 31);
+      const y = G + 26 + row * 22 + r * 8;
+      ctx.beginPath();
+      ctx.moveTo(sx + r * 20, y);
+      ctx.lineTo(sx + r * 20 + 24 + r * 22, y + (r - 0.5) * 3);
+      ctx.stroke();
+    }
+  }, 60);
+  ctx.restore();
 }
 
 function ground(ctx, camX, x0, x1, dirt, top, speck) {
@@ -126,10 +151,11 @@ function ground(ctx, camX, x0, x1, dirt, top, speck) {
 }
 
 function barn(ctx, camX, x0, x1, t) {
-  ctx.fillStyle = '#6a2620';
+  // Night in the barn: dark oxblood slats, cold moonlight shafting through the windows.
+  ctx.fillStyle = '#3e1618';
   ctx.fillRect(x0, 0, x1 - x0, G);
   repeat(camX, 0.6, 64, x0, x1, (i, sx) => {
-    ctx.fillStyle = hash01(i) > 0.5 ? '#7a2e25' : '#62231d';
+    ctx.fillStyle = hash01(i) > 0.5 ? '#4e1d1b' : '#401716';
     ctx.fillRect(sx, 0, 62, G);
     ctx.fillStyle = 'rgba(20,6,6,0.6)';
     ctx.fillRect(sx + 60, 0, 4, G);
@@ -141,7 +167,7 @@ function barn(ctx, camX, x0, x1, t) {
     limb(ctx, '#3a1210', [sx + 100, 165, sx + 190, 165], 6, 0);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = 'rgba(127,178,217,0.16)';
+    ctx.fillStyle = 'rgba(140,190,235,0.24)';
     ctx.beginPath();
     ctx.moveTo(sx + 100, 210);
     ctx.lineTo(sx + 190, 210);
@@ -174,15 +200,45 @@ function barn(ctx, camX, x0, x1, t) {
   repeat(camX, 0.85, 640, x0, x1, (i, sx) => {
     const swing = Math.sin(t * 1.6 + i) * 8;
     limb(ctx, '#2a2a2a', [sx + 200, 94, sx + 200 + swing, 190], 3, 1.5);
-    glow(ctx, sx + 200 + swing, 230, 300, 'rgba(255,180,80,0.55)');
+    glow(ctx, sx + 200 + swing, 230, 230, 'rgba(255,170,70,0.4)');
     box(ctx, '#2a2a2a', sx + 188 + swing, 186, 24, 8, 2, 3);
     box(ctx, '#ffd76a', sx + 189 + swing, 194, 22, 28, 5, 4);
   });
-  ground(ctx, camX, x0, x1, '#8a5a2c', '#e8b860', '#5e3818');
+  // Straw bales stacked against the slats, warm in the lamplight.
+  repeat(camX, 0.8, 900, x0, x1, (i, sx) => {
+    for (const [bx, by] of [[0, 0], [130, 0], [65, -64]]) {
+      box(ctx, '#c9973e', sx + 320 + bx, G - 64 + by, 124, 62, 8, 4);
+      for (let k = 0; k < 5; k += 1) limb(ctx, 'rgba(120,80,30,0.5)', [sx + 330 + bx + k * 22, G - 58 + by, sx + 338 + bx + k * 22, G - 10 + by], 2, 0);
+      limb(ctx, '#7a3a14', [sx + 360 + bx, G - 64 + by, sx + 360 + bx, G - 2 + by], 3, 0);
+      limb(ctx, '#7a3a14', [sx + 404 + bx, G - 64 + by, sx + 404 + bx, G - 2 + by], 3, 0);
+    }
+  });
+  ground(ctx, camX, x0, x1, '#7a4c24', '#d9a24a', '#4e2e14');
+  // Floorboards running away to a vanishing point ahead: leading lines toward where Gus runs.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(40,18,8,0.45)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  repeat(camX, 1, 90, x0, x1, (i, sx) => {
+    ctx.moveTo(sx, VIEW.height);
+    ctx.lineTo(sx + (sx - 900) * -0.25, G + 12);
+  }, 90);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(240,200,110,0.55)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  repeat(camX, 1, 46, x0, x1, (i, sx) => {
+    const r = hash01(i * 5);
+    ctx.moveTo(sx + r * 30, G + 20 + r * 70);
+    ctx.lineTo(sx + r * 30 + 16, G + 16 + r * 70 + (r - 0.5) * 10);
+  }, 46);
+  ctx.stroke();
+  ctx.restore();
   const shade = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  shade.addColorStop(0, 'rgba(20,4,6,0.4)');
-  shade.addColorStop(0.45, 'rgba(20,4,6,0)');
-  shade.addColorStop(1, 'rgba(20,4,6,0.2)');
+  shade.addColorStop(0, 'rgba(10,12,40,0.45)');
+  shade.addColorStop(0.45, 'rgba(10,12,40,0)');
+  shade.addColorStop(1, 'rgba(10,12,40,0.25)');
   ctx.fillStyle = shade;
   ctx.fillRect(x0, 0, x1 - x0, VIEW.height);
 }
@@ -204,21 +260,28 @@ function recipeCard(ctx, sx) {
 }
 
 function kitchen(ctx, camX, x0, x1, t) {
-  ctx.fillStyle = '#dfa64a';
+  // White enamel tiles with inked grout: a cold, hard room for the hot oven and bright blades.
+  ctx.fillStyle = '#d6dde0';
   ctx.fillRect(x0, 0, x1 - x0, 430);
-  repeat(camX, 0.7, 64, x0, x1, (i, sx) => {
-    ctx.fillStyle = 'rgba(176,112,34,0.45)';
-    for (let row = 0; row < 7; row += 1) {
-      const cx = sx + (row % 2) * 32;
-      const cy = 30 + row * 60;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 9);
-      ctx.lineTo(cx + 9, cy);
-      ctx.lineTo(cx, cy + 9);
-      ctx.lineTo(cx - 9, cy);
-      ctx.fill();
+  ctx.strokeStyle = 'rgba(40,50,60,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let y = 20; y < 430; y += 34) {
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+  }
+  ctx.stroke();
+  repeat(camX, 0.7, 68, x0, x1, (i, sx) => {
+    ctx.beginPath();
+    for (let row = 0; row < 13; row += 1) {
+      const vx = sx + (row % 2) * 34;
+      ctx.moveTo(vx, 20 + row * 34);
+      ctx.lineTo(vx, 54 + row * 34);
     }
-  }, 64);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(sx + 6, 24 + (i % 5) * 68, 18, 4);
+  }, 68);
   repeat(camX, 0.7, 1100, x0, x1, (i, sx) => {
     box(ctx, '#f2e3c4', sx + 120, 90, 200, 220, 8, 5);
     const night = ctx.createLinearGradient(0, 100, 0, 300);
@@ -262,14 +325,20 @@ function kitchen(ctx, camX, x0, x1, t) {
     ellipse(ctx, '#e8a060', sx + 32, 68, 10, 12, 0, 0);
     box(ctx, '#6b3a1c', sx + 34, 104, 12, 30, 4, 4);
   });
-  ctx.fillStyle = '#2f6f73';
+  // Oxblood enamel cabinets under a chrome rail, black-and-cream lino underfoot.
+  ctx.fillStyle = '#4e1820';
   ctx.fillRect(x0, 430, x1 - x0, G - 430);
-  repeat(camX, 0.7, 120, x0, x1, (i, sx) => box(ctx, '#3f8c8c', sx + 14, 452, 92, G - 470, 6, 3.5), 120);
-  box(ctx, '#f2e3c4', x0 - 10, 420, x1 - x0 + 20, 16, 2, 4);
+  repeat(camX, 0.7, 120, x0, x1, (i, sx) => {
+    box(ctx, '#6a222b', sx + 14, 452, 92, G - 470, 6, 3.5);
+    limb(ctx, 'rgba(255,220,220,0.25)', [sx + 24, 462, sx + 24, G - 30], 4, 0);
+    box(ctx, '#c9d2d8', sx + 52, 470, 16, 8, 3, 2.5);
+  }, 120);
+  box(ctx, '#c9d2d8', x0 - 10, 420, x1 - x0 + 20, 16, 2, 4);
+  limb(ctx, 'rgba(255,255,255,0.7)', [x0, 424, x1, 424], 3, 0);
   const tile = 54;
   repeat(camX, 1, tile, x0, x1, (i, sx) => {
     for (let row = 0; row < 2; row += 1) {
-      ctx.fillStyle = (i + row) % 2 === 0 ? '#f2e3c4' : '#2c5d63';
+      ctx.fillStyle = (i + row) % 2 === 0 ? '#ece5d6' : '#1c2030';
       ctx.fillRect(sx, G + row * tile, tile, tile);
     }
   }, tile);
@@ -279,7 +348,16 @@ function kitchen(ctx, camX, x0, x1, t) {
   ctx.moveTo(x0, G);
   ctx.lineTo(x1, G);
   ctx.stroke();
-  glow(ctx, 640, 260, 700, 'rgba(255,200,120,0.12)');
+  // Midnight kitchen: the ceiling and corners sink into shadow, so the hot oven and white blades
+  // carry the light.
+  const dusk = ctx.createLinearGradient(0, 0, 0, G);
+  dusk.addColorStop(0, 'rgba(12,16,40,0.72)');
+  dusk.addColorStop(0.55, 'rgba(12,16,40,0.38)');
+  dusk.addColorStop(1, 'rgba(12,16,40,0.16)');
+  ctx.fillStyle = dusk;
+  ctx.fillRect(x0, 0, x1 - x0, G);
+  ctx.fillStyle = 'rgba(12,16,40,0.22)';
+  ctx.fillRect(x0, G, x1 - x0, VIEW.height - G);
 }
 
 function outside(ctx, camX, x0, x1, t) {
@@ -309,8 +387,11 @@ export function drawBackdrop(ctx, index, camX, x0, x1, t) {
   ctx.restore();
 }
 
+/** Seconds after Gus gets out that the back door slams on the farmer. */
+export const SLAM_AT = 0.9;
+
 /** The doorway from stage `index` into the next, standing at screen x sx (the boundary). */
-export function drawDoorway(ctx, index, sx, t) {
+export function drawDoorway(ctx, index, sx, t, escape = -1) {
   if (index === 0) {
     poly(ctx, '#b5332a', [sx - 160, 0, sx + 30, 0, sx + 30, G, sx - 40, G, sx - 40, 260, sx - 160, 260], 6);
     box(ctx, '#f4efe2', sx - 54, 240, 84, 24, 4, 5);
@@ -344,16 +425,38 @@ export function drawDoorway(ctx, index, sx, t) {
     box(ctx, '#7a3a24', sx - 60, G - 10, 170, 14, 4, 4);
     drawText(ctx, 'FARMHOUSE', sx + 35, 300, { size: 16, align: 'center', fill: '#2f6f73', shadow: 0, outline: 2 });
   } else {
+    // The back door. Once Gus is through (escape: seconds since), cold moonlight floods in across
+    // the kitchen floor, then the door slams shut behind him in the farmer's face.
+    const slammed = escape > SLAM_AT;
+    if (escape >= 0 && !slammed) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(150,190,255,${0.5 * Math.min(1, escape * 4)})`;
+      ctx.beginPath();
+      ctx.moveTo(sx + 10, 96);
+      ctx.lineTo(sx + 10, G);
+      ctx.lineTo(sx - 520, VIEW.height);
+      ctx.lineTo(sx - 360, G);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     box(ctx, '#f2e3c4', sx - 30, 60, 40, G - 60, 0, 6);
     box(ctx, '#f2e3c4', sx - 30, 60, 260, 36, 0, 6);
-    inked(ctx, '#2f6f73', (c) => {
-      c.moveTo(sx + 10, 96);
-      c.lineTo(sx - 120, 120);
-      c.lineTo(sx - 120, G - 6);
-      c.lineTo(sx + 10, G);
-      c.closePath();
-    }, 5);
-    circle(ctx, '#e2a83f', sx - 100, 360, 8, 4);
+    if (slammed) {
+      const shake = Math.max(0, 1 - (escape - SLAM_AT) * 5) * Math.sin(escape * 90) * 4;
+      box(ctx, '#2f6f73', sx + 10 + shake, 96, 120, G - 96, 0, 5);
+      circle(ctx, '#e2a83f', sx + 110 + shake, 360, 8, 4);
+    } else {
+      inked(ctx, '#2f6f73', (c) => {
+        c.moveTo(sx + 10, 96);
+        c.lineTo(sx - 120, 120);
+        c.lineTo(sx - 120, G - 6);
+        c.lineTo(sx + 10, G);
+        c.closePath();
+      }, 5);
+      circle(ctx, '#e2a83f', sx - 100, 360, 8, 4);
+    }
     box(ctx, '#2c5d63', sx + 40, 20, 160, 40, 6, 4);
     drawText(ctx, 'FREEDOM', sx + 120, 40, { size: 22, align: 'center', fill: '#ffe066', shadow: 0 });
   }

@@ -8,6 +8,7 @@ const HINTS = {
   jump: 'SPACE  JUMP',
   duck: '↓  DUCK',
   hide: '↓  HIDE WHILE UNSEEN',
+  disguise: '↓  BE A PUMPKIN, EVEN IF SEEN',
   slow: 'JUMP THE MUD',
   oven: 'WAIT, OR DASH + JUMP THE FIRE',
   chopper: '←  WAIT FOR THE KNIFE',
@@ -77,6 +78,11 @@ const PATTERNS = {
     place(out.entities, 'hay', x);
     cornLine(out.corn, x - 170, 3, 30);
     return 156;
+  },
+  pumpkinPatch(x, rng, d, out) {
+    place(out.entities, 'patch', x);
+    cornLine(out.corn, x + 230, 3, 30);
+    return 176;
   },
   barrel(x, rng, d, out) {
     place(out.entities, 'barrel', x + 300);
@@ -183,7 +189,7 @@ export function buildCourse(rng) {
   const taught = new Set();
   for (const entity of out.entities) {
     const move = HAZARDS[entity.kind].move;
-    const key = move === MOVE_TIME ? entity.kind : move;
+    const key = move === MOVE_TIME ? entity.kind : HAZARDS[entity.kind].disguise ? 'disguise' : move;
     if (!taught.has(key)) {
       taught.add(key);
       entity.hint = HINTS[key];

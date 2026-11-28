@@ -5,7 +5,7 @@
 // or a capture, and the balance runs can measure how hard each stage is.
 import { FARMER, KNIFE, TURKEY } from './config.js';
 import { MODE_APPROACH, MODE_LUNGE, MODE_POUNCE, MODE_SEARCH, MODE_WINDUP } from './farmer.js';
-import { HAZARDS, hazardBox, isHideSpot, MOVE_DUCK, MOVE_JUMP, MOVE_SLOW, MOVE_TIME } from './hazards.js';
+import { HAZARDS, hazardBox, isDisguiseSpot, isHideSpot, MOVE_DUCK, MOVE_JUMP, MOVE_SLOW, MOVE_TIME } from './hazards.js';
 import { createRandom } from './random.js';
 import { STAGES } from './stages.js';
 
@@ -29,7 +29,7 @@ function dangerAhead(entity, state, speed) {
  * each press, as a person's timing wobbles. reaction: seconds before the farmer's wind-up "!"
  * registers, as it does for a person.
  */
-export function createAutopilot({ skill = 1, hide = true, hideBelow = 70, sprintGap = 330, seed = 7, jitter = 0, reaction = 0 } = {}) {
+export function createAutopilot({ skill = 1, hide = true, hideBelow = 70, sprintGap = 330, seed = 7, jitter = 0, reaction = 0, disguise = false } = {}) {
   const rng = createRandom(seed);
   const misread = new WeakSet();
   const judged = new WeakSet();
@@ -112,6 +112,7 @@ export function createAutopilot({ skill = 1, hide = true, hideBelow = 70, sprint
       } else if (farmer.mode !== MODE_WINDUP) farmer.lungeToken = null;
       if (farmer.gap < sprintGap && turkey.stamina > 8 && !timedDecision) sprint = true;
       if (hide && state.hideCandidate && !farmer.sees && farmer.gap > FARMER.lungeRange && turkey.stamina < hideBelow) hideNow = true;
+      if (disguise && state.hideCandidate && isDisguiseSpot(state.hideCandidate) && farmer.gap > FARMER.lungeRange) hideNow = true;
       if (jump && duck) duck = false;
     }
 

@@ -3,21 +3,52 @@
 // hazards, thrown knives and effects, then the HUD and whichever screen is up.
 import { GROUND_Y, TURKEY, VIEW } from '../config.js';
 import { MODE_APPROACH, MODE_CONFUSED, MODE_GRAB, MODE_LUNGE, MODE_POUNCE, MODE_SEARCH, MODE_STUNNED, MODE_THROW, MODE_WINDUP } from '../farmer.js';
-import { isHideSpot } from '../hazards.js';
-import { COURSE_LENGTH, stageBounds } from '../stages.js';
+import { isHideSpot, ovenPhase } from '../hazards.js';
+import { COURSE_LENGTH, STAGES, stageBounds } from '../stages.js';
 import { SCREEN_END, SCREEN_HOWTO, SCREEN_PAUSED, SCREEN_TITLE } from '../ui.js';
 import { DOOR_X, PHASE_CAUGHT, PHASE_ESCAPED } from '../world.js';
-import { drawBackdrop, drawDoorway } from './backdrops.js';
-import { drawFarmerRimmed } from './farmerArt.js';
+import { drawBackdrop, drawDoorway, SLAM_AT } from './backdrops.js';
+import { drawFarmerRimmed, drawLanternLight } from './farmerArt.js';
 import { drawBanner, drawCues, drawHud } from './hud.js';
-import { ellipse, INK, TAU } from './ink.js';
+import { ellipse, glow, INK, TAU } from './ink.js';
 import { drawText, measureText } from './lettering.js';
 import { drawCorn, drawPropBack, drawPropFront, drawThrownKnife } from './propArt.js';
 import { drawEnd, drawHowto, drawPause, drawTitle } from './screens.js';
-import { drawTurkey, drawTurkeyRimmed } from './turkeyArt.js';
+import { drawPumpkinGus, drawTurkey, drawTurkeyRimmed } from './turkeyArt.js';
 
 const G = GROUND_Y;
 const BOUNDS = stageBounds();
+/** Where the farmer's lantern flame was last frame, relative to his feet. */
+let lampOffset = null;
+/** When Gus last became a pumpkin, left a hiding place and started a duck (run seconds), for squash and stretch. */
+const moves = { time: 0, hidden: false, disguised: false, ducking: false, squatAt: -9, exitAt: -9, duckAt: -9 };
+
+function trackMoves(turkey, time) {
+  // Only a change seen between two consecutive frames animates; a restart or a staged screenshot
+  // (time jumping) shows the pose at rest.
+  const live = time >= moves.time && time - moves.time < 0.5;
+  if (!live) Object.assign(moves, { squatAt: -9, exitAt: -9, duckAt: -9 });
+  else {
+    if (turkey.disguised && !moves.disguised) moves.squatAt = time;
+    if (!turkey.hidden && moves.hidden) moves.exitAt = time;
+    if (turkey.ducking && !moves.ducking) moves.duckAt = time;
+  }
+  Object.assign(moves, { time, hidden: turkey.hidden, disguised: turkey.disguised, ducking: turkey.ducking });
+}
+
+/** Squash into the pumpkin with an overshoot, spring tall out of hiding, dip into a duck. */
+function squashFor(turkey, time) {
+  const since = (at, length) => Math.min(1, Math.max(0, (time - at) / length));
+  if (turkey.disguised) {
+    const k = since(moves.squatAt, 0.32);
+    return k < 1 ? 0.55 + 0.45 * k + Math.sin(k * Math.PI) * 0.18 : 1;
+  }
+  const out = since(moves.exitAt, 0.28);
+  if (out < 1) return 1 + 0.16 * (1 - out) * Math.cos(out * Math.PI * 1.5);
+  const duck = since(moves.duckAt, 0.14);
+  return duck < 1 ? 0.78 + 0.22 * duck : 1;
+}
+
 /** The sticker rim each stage lights its characters with: sunset cream, lantern gold, kitchen white. */
 const RIMS = ['#fff1d2', '#ffd27a', '#fff8ea'];
 
@@ -157,10 +188,17 @@ export function drawPlayScene(ctx, state, t) {
   if (outsideStart < VIEW.width) drawBackdrop(ctx, 3, camX, Math.max(0, outsideStart), VIEW.width, t);
   BOUNDS.forEach(({ end }, index) => {
     const sx = (index === 2 ? DOOR_X + 120 : end) - camX;
-    if (sx > -300 && sx < VIEW.width + 300) drawDoorway(ctx, index, sx, t);
+    if (sx > -300 && sx < VIEW.width + 300) drawDoorway(ctx, index, sx, t, state.phase === PHASE_ESCAPED ? state.phaseTime : -1);
   });
 
   const visible = state.course.entities.filter((e) => e.x - camX < VIEW.width + 320 && e.x + e.w - camX > -320);
+  // Each oven washes the enamel round it in hot orange, flaring when it blasts.
+  for (const entity of visible) {
+    if (entity.kind !== 'oven') continue;
+    const phase = ovenPhase(entity, state.time);
+    const heat = phase.stage === 'blast' ? 0.75 : phase.stage === 'rattle' ? 0.45 : 0.3;
+    glow(ctx, entity.x - camX + entity.w / 2, G - 90, 300, `rgba(255,120,40,${heat})`);
+  }
   for (const entity of visible) if (isHideSpot(entity)) drawPropBack(ctx, entity, entity.x - camX, G, state.time);
   for (const entity of visible) if (!isHideSpot(entity)) drawPropBack(ctx, entity, entity.x - camX, G, state.time);
   for (const cob of state.course.corn) {
@@ -169,7 +207,9 @@ export function drawPlayScene(ctx, state, t) {
   }
 
   const gx = turkey.x - camX;
-  const fxs = gx - farmer.gap;
+  // Once Gus is out, the farmer is held on the kitchen side of the back door, so it slams in his face.
+  const doorSX = DOOR_X + 120 - camX;
+  const fxs = state.phase === PHASE_ESCAPED ? Math.min(gx - farmer.gap, doorSX - 90) : gx - farmer.gap;
   if (fxs > -260) {
     ellipse(ctx, 'rgba(42,18,10,0.28)', fxs, G + 8, 90, 12, 0, 0);
     if (farmer.mode === MODE_WINDUP) {
@@ -183,18 +223,33 @@ export function drawPlayScene(ctx, state, t) {
     }
     if (farmer.mode === MODE_LUNGE) streaks(ctx, fxs - 150, G - 60, 3, 200, '#fff4dc', t);
     const pose = state.phase === PHASE_CAUGHT ? 'grab' : farmerPose(farmer);
-    drawFarmerRimmed(ctx, fxs, G + 6, { pose, facing: farmer.facing, cycle: farmer.cycle, t, gleam: farmer.mode === MODE_WINDUP ? 1 : 0.3 + 0.3 * Math.sin(t * 5) }, rim);
+    const take = turkey.disguised && farmer.mode === MODE_SEARCH && farmer.facing === 1 ? Math.max(0, 1 - farmer.lookAge / 0.35) : 0;
+    // The beam goes under him, from where his lantern hung last frame (the lamp's place is only
+    // known once he is drawn), so his body blocks it where it leaves the flame.
+    const staring = farmer.sees || (farmer.mode === MODE_SEARCH && farmer.facing === 1);
+    const shutOut = state.phase === PHASE_ESCAPED && state.phaseTime > SLAM_AT;
+    if (lampOffset && state.phase !== PHASE_CAUGHT && !shutOut) drawLanternLight(ctx, { x: fxs + lampOffset.x, y: lampOffset.y }, farmer.facing, Math.min(STAGES[state.stageIndex].sight, 700), G, staring ? 0.5 : 0.28);
+    const lamp = drawFarmerRimmed(ctx, fxs, G + 6, { pose, facing: farmer.facing, cycle: farmer.cycle, t, lantern: true, take, gleam: farmer.mode === MODE_WINDUP ? 1 : 0.3 + 0.3 * Math.sin(t * 5) }, rim);
+    lampOffset = lamp ? { x: lamp.x - fxs, y: lamp.y } : null;
   }
 
-  if (turkey.hidden) {
+  trackMoves(turkey, state.time);
+  const squash = squashFor(turkey, state.time);
+  if (turkey.hidden && turkey.disguised) {
+    const stared = farmer.mode === MODE_SEARCH && farmer.facing === 1;
+    drawPumpkinGus(ctx, gx, G + 2, { t, nerves: stared ? 1 : 0.15, look: farmer.mode === MODE_SEARCH ? 'back' : 'ahead', squash });
+  } else if (turkey.hidden) {
     const spot = turkey.hideSpot;
     drawTurkey(ctx, gx, G - (spot.kind === 'hay' ? 64 : spot.kind === 'table' ? 0 : 70), { pose: 'peek', look: farmer.mode === MODE_SEARCH ? 'back' : 'ahead', t });
   } else if (state.phase !== PHASE_CAUGHT || state.phaseTime < 0.4) {
     ellipse(ctx, 'rgba(42,18,10,0.28)', gx, G + 6, 44 * Math.max(0.4, 1 - turkey.y / 300), 8, 0, 0);
     const blink = turkey.hurt > 0 && Math.floor(t * 18) % 2 === 0;
     const close = farmer.gap < 330 || turkey.stumble > 0;
-    drawTurkeyRimmed(ctx, gx, G - turkey.y, { pose: turkeyPose(turkey), look: close && turkey.onGround && !turkey.ducking ? 'back' : 'ahead', cycle: turkey.cycle, t, alpha: blink ? 0.45 : 1 }, rim);
+    const braking = turkey.braking && turkey.onGround && !turkey.ducking;
+    const lean = turkey.sprinting && !turkey.ducking ? 0.17 : braking ? -0.2 : 0;
+    drawTurkeyRimmed(ctx, gx, G - turkey.y, { pose: turkeyPose(turkey), look: close && turkey.onGround && !turkey.ducking ? 'back' : 'ahead', cycle: turkey.cycle, t, lean, squash, alpha: blink ? 0.45 : 1 }, rim);
     if (turkey.sprinting) streaks(ctx, gx - 150, G - turkey.y - 40, 3, 90, '#fff4dc', t);
+    if (braking) for (let i = 0; i < 3; i += 1) ellipse(ctx, 'rgba(240,220,190,0.5)', gx + 34 + i * 18 + ((t * 120) % 18), G - 4 - i * 4, 12 - i * 3, 6 - i, 0, 0);
   }
   if (state.phase === PHASE_CAUGHT && state.phaseTime >= 0.4) {
     ctx.save();

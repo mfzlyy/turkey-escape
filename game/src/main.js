@@ -43,6 +43,9 @@ const ANNOUNCE = {
   hide: 'Hidden. He did not see you.',
   hideSeen: 'He saw you hide!',
   sneak: 'Snuck away.',
+  disguise: 'Playing pumpkin. Hold still while he stares.',
+  trick: 'Pumpkin trick! He fell for it.',
+  unmasked: 'Moved too soon. He knows it is you!',
   spotted: 'Spotted!',
   flop: 'He belly-flopped!',
 };
@@ -207,6 +210,7 @@ function runGame() {
       pending = new Set();
       for (const name of events) {
         audio.play(name);
+        if (name === 'look' && state.turkey.disguised) audio.play(state.farmer.facing === 1 ? 'doubleTake' : 'breath');
         if (ANNOUNCE[name]) announce(ANNOUNCE[name]);
         if (name === 'stage') {
           audio.setMusic(STAGES[state.stageIndex].id);
@@ -217,6 +221,7 @@ function runGame() {
       if (state.ended) finish();
     }
     audio.setTension(state.phase === PHASE_RUN ? 1 - Math.min(1, (state.farmer.gap - 120) / 400) : 0);
+    audio.setStealth(state.phase === PHASE_RUN && state.turkey.hidden);
     hazardSounds(state, state.turkey.x - 540);
   }
 
@@ -242,7 +247,7 @@ function runGame() {
     if (document.hidden && screen === SCREEN_PLAY) go(SCREEN_PAUSED);
   });
   // ?probe lets a test harness read (never change) the live run while it plays with real input.
-  if (params.has('probe')) window.__probe = { state: () => world.state, screen: () => screen, muted: () => audio.muted, record: () => record, course: () => ({ seed: courseSeed, tries: courseTries.get(courseSeed) ?? 0, best: courseBests.get(courseSeed) ?? 0 }), news: () => news };
+  if (params.has('probe')) window.__probe = { state: () => world.state, screen: () => screen, muted: () => audio.muted, sounds: () => audio.recent, record: () => record, course: () => ({ seed: courseSeed, tries: courseTries.get(courseSeed) ?? 0, best: courseBests.get(courseSeed) ?? 0 }), news: () => news };
   audio.setMusic('title');
   announce('Not On The Menu. Press Enter or click Run to start.');
   requestAnimationFrame(frame);

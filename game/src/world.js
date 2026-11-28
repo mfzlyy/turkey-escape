@@ -4,9 +4,9 @@
 // step() returns the names of what happened that step, for sound, effects and screen readers.
 import { CORN, FARMER, KNIFE, SCORE, TURKEY } from './config.js';
 import { buildCourse } from './course.js';
-import { createFarmer, MODE_SEARCH, noticeHiding, noticeLeaving, resetFarmer, stepFarmer } from './farmer.js';
+import { createFarmer, MODE_SEARCH, noticeDisguise, noticeHiding, noticeLeaving, resetFarmer, stepFarmer } from './farmer.js';
 import { createFx } from './fx.js';
-import { advanceHazard, hazardBox, HAZARDS, isHideSpot, MOVE_DUCK, MOVE_JUMP, MOVE_TIME } from './hazards.js';
+import { advanceHazard, hazardBox, HAZARDS, isDisguiseSpot, isHideSpot, MOVE_DUCK, MOVE_JUMP, MOVE_TIME } from './hazards.js';
 import { createRandom } from './random.js';
 import { createStats, distanceMetres, finishRun } from './scoring.js';
 import { COURSE_LENGTH, STAGES, stageIndexAt } from './stages.js';
@@ -88,10 +88,12 @@ export function createWorld(seed) {
     },
     found() {
       const turkey = state.turkey;
+      const disguised = turkey.disguised;
       turkey.hidden = false;
+      turkey.disguised = false;
       if (turkey.hideSpot) turkey.hideSpot.used = true;
       turkey.hideSpot = null;
-      state.fx.popup(turkey.x, 190, 'FOUND YOU!', '#ff6b4a', 38);
+      state.fx.popup(turkey.x, 190, disguised ? 'NOT A PUMPKIN!' : 'FOUND YOU!', '#ff6b4a', 38);
       state.fx.emit('splinter', turkey.x, 60, 12, 1, ['#e9c46a', '#c99a3a']);
       events.push('found');
       turkey.invulnerable = 0;
@@ -176,16 +178,23 @@ export function createWorld(seed) {
     const stage = STAGES[state.stageIndex];
     if (turkey.hidden) {
       if (controls.leavePressed) {
+        const disguised = turkey.disguised;
         turkey.hidden = false;
+        turkey.disguised = false;
         turkey.hideSpot.used = true;
         turkey.hideSpot = null;
         turkey.speed = TURKEY.cruise * 0.6;
         const outcome = noticeLeaving(state.farmer, stage);
-        if (outcome === 'sneak') {
+        if (outcome === 'sneak' && disguised) {
+          state.stats.tricks += 1;
+          award(SCORE.trick, 'PUMPKIN TRICK!', '#ffb347');
+          state.fx.emit('splinter', turkey.x, 50, 12, 1, ['#e8772e', '#f4a340', '#4f7a2a']);
+        } else if (outcome === 'sneak') {
           state.stats.sneaks += 1;
           award(SCORE.sneak, 'SNUCK AWAY!', '#9fd8ff');
-        } else if (outcome === 'spotted') state.fx.popup(turkey.x, 180, 'SPOTTED!', '#ff6b4a', 34);
-        events.push(outcome === 'none' ? 'unhide' : outcome);
+        } else if (outcome === 'spotted') state.fx.popup(turkey.x, 180, disguised ? "THAT'S NO PUMPKIN!" : 'SPOTTED!', '#ff6b4a', 34);
+        const name = outcome === 'none' ? 'unhide' : outcome;
+        events.push(disguised ? { sneak: 'trick', spotted: 'unmasked', unhide: 'unhide' }[name] : name);
       }
       return;
     }
@@ -200,6 +209,14 @@ export function createWorld(seed) {
       turkey.hideSpot = state.hideCandidate;
       turkey.x = Math.min(Math.max(turkey.x, state.hideCandidate.x + 30), state.hideCandidate.x + state.hideCandidate.w - 30);
       turkey.ducking = false;
+      if (isDisguiseSpot(state.hideCandidate)) {
+        turkey.disguised = true;
+        noticeDisguise(state.farmer);
+        state.fx.emit('splinter', turkey.x, 50, 8, 0.6, ['#e8772e', '#4f7a2a']);
+        state.fx.popup(turkey.x, 190, 'JUST A PUMPKIN...', '#ffb347', 28);
+        events.push('disguise');
+        return;
+      }
       const seen = noticeHiding(state.farmer, stage);
       state.fx.emit('splinter', turkey.x, 60, 8, 0.6, ['#e9c46a', '#c99a3a']);
       state.fx.popup(turkey.x, 190, seen ? 'HE SAW THAT!' : 'HIDDEN', seen ? '#ff6b4a' : '#9fd8ff', 30);

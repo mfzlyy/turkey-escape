@@ -2,7 +2,7 @@
 // bulb nose and a ginger walrus moustache, a carving knife in his fist. Poses: run, windup
 // (crouched to dive), lunge (mid-dive), flop (belly-down, seeing stars), throw, search (hand to
 // brow), confused, grab (waving a stolen feather), carry and fist. Origin between his boots.
-import { box, circle, ellipse, INK, inked, limb, poly, roundRectPath, TAU } from './ink.js';
+import { box, circle, ellipse, glow, INK, inked, limb, poly, roundRectPath, TAU } from './ink.js';
 import { drawWithRim } from './silhouette.js';
 
 const SKIN = '#f1ad84';
@@ -159,7 +159,9 @@ function torso(ctx) {
  * Draw the farmer. pose as above; facing 1 (right) or -1 (left); cycle: running phase;
  * t: seconds; gleam: 0..1, a glint on the knife.
  */
-export function drawFarmer(ctx, x, y, { pose = 'run', facing = 1, cycle = 0, t = 0, scale = 1, gleam = 0, alpha = 1 } = {}) {
+export function drawFarmer(ctx, x, y, { pose = 'run', facing = 1, cycle = 0, t = 0, scale = 1, gleam = 0, alpha = 1, lantern = false, take = 0 } = {}) {
+  const entry = ctx.getTransform();
+  let lanternPoint = null;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(facing * scale, scale);
@@ -191,18 +193,21 @@ export function drawFarmer(ctx, x, y, { pose = 'run', facing = 1, cycle = 0, t =
   const stride = pose === 'run' || pose === 'pounce' ? 40 : pose === 'lunge' ? 30 : pose === 'windup' ? 26 : 8;
   legs(ctx, pose === 'lunge' ? 2.2 : pose === 'windup' ? 1.3 : phase, stride, crouch * 0.6);
 
-  // The back arm, behind the body.
-  if (pose === 'search') arm(ctx, -30, -222, -8, -262, 30, -282);
-  else if (pose === 'confused') arm(ctx, -30, -222, -30, -282, 4, -312);
-  else if (pose === 'lunge') arm(ctx, -30, -222, -22, -292, -8, -350);
-  else if (pose === 'windup') arm(ctx, -30, -222, 10, -210, 60, -200);
-  else if (pose === 'carry') arm(ctx, -30, -222, -64, -190, -70, -150);
-  else arm(ctx, -30, -222, -58 - Math.sin(phase) * 18, -186, -40 - Math.sin(phase) * 34, -150);
+  // The back arm, behind the body; in most poses its hand carries the lantern.
+  const hand = backHand(pose, phase);
+  if (pose === 'search') arm(ctx, -30, -222, -62, -270, hand[0], hand[1]);
+  else if (pose === 'confused') arm(ctx, -30, -222, -30, -282, hand[0], hand[1]);
+  else if (pose === 'lunge') arm(ctx, -30, -222, -22, -292, hand[0], hand[1]);
+  else if (pose === 'windup') arm(ctx, -30, -222, 10, -210, hand[0], hand[1]);
+  else if (pose === 'carry') arm(ctx, -30, -222, -64, -190, hand[0], hand[1]);
+  else arm(ctx, -30, -222, -58 - Math.sin(phase) * 18, -186, hand[0], hand[1]);
 
   torso(ctx);
-  headAndHat(ctx, 12, -268, {
+  // A double take (take 1 → 0): the head snaps up and forward, eyes wide, then settles.
+  const snap = take * take;
+  headAndHat(ctx, 12 + snap * 12, -268 - snap * 18, {
     shout: pose === 'run' || pose === 'windup' || pose === 'lunge' || pose === 'throw' || pose === 'pounce' || pose === 'fist',
-    eyes: pose === 'windup' || pose === 'lunge' || pose === 'confused' ? 'wide' : 'angry',
+    eyes: take > 0 || pose === 'windup' || pose === 'lunge' || pose === 'confused' ? 'wide' : 'angry',
     t,
   });
 
@@ -233,11 +238,77 @@ export function drawFarmer(ctx, x, y, { pose = 'run', facing = 1, cycle = 0, t =
     arm(ctx, 34, -222, elbowX, -250, handX, handY);
     drawCarvingKnife(ctx, handX, handY, -1.25 + swing * 0.5, 0.95, gleam);
   }
+  // The lantern hangs from the back fist, drawn last so a raised lamp is never lost behind his head.
+  if (lantern && pose !== 'carry') {
+    const swing = Math.sin(phase * 2 + t * 3) * 0.12;
+    lanternPoint = heldLantern(ctx, hand[0], hand[1], swing, entry);
+  }
   ctx.restore();
+  return lanternPoint;
 }
 
-/** The farmer with a light sticker rim, so his bulk and raised knife read on any stage. */
+/** Where the back hand is in each pose (body coordinates): it holds the lantern. */
+function backHand(pose, phase) {
+  if (pose === 'search') return [-56, -340];
+  if (pose === 'confused') return [4, -312];
+  if (pose === 'lunge') return [-8, -350];
+  if (pose === 'windup') return [60, -200];
+  if (pose === 'carry') return [-70, -150];
+  return [-40 - Math.sin(phase) * 34, -150];
+}
+
+/**
+ * A storm lantern hanging from the fist at (hx, hy), swinging a little with his stride. Returns
+ * the flame's position in the coordinates the farmer was drawn in, so the light comes from it.
+ */
+function heldLantern(ctx, hx, hy, swing, entry) {
+  ctx.save();
+  ctx.translate(hx, hy + 8);
+  ctx.rotate(swing);
+  limb(ctx, '#3a3a3a', [-8, -4, 0, 12, 8, -4], 3, 1.5);
+  box(ctx, '#3a2a1a', -14, 12, 28, 8, 3, 3.5);
+  box(ctx, '#ffd36a', -12, 20, 24, 30, 6, 4);
+  circle(ctx, '#fff4c2', 0, 34, 6, 0);
+  box(ctx, '#3a2a1a', -14, 50, 28, 7, 3, 3.5);
+  const flame = ctx.getTransform().transformPoint(new DOMPoint(0, 34));
+  ctx.restore();
+  return entry.inverse().transformPoint(flame);
+}
+
+/**
+ * The farmer's lantern light: a warm wedge thrown from the flame in his hand the way he faces,
+ * `reach` long (how far he can see), brighter while he has Gus in view. It shows his gaze, not
+ * anything that hurts.
+ */
+export function drawLanternLight(ctx, lamp, facing, reach, floorY, bright) {
+  // Drawn before the farmer, so his own body blocks the beam where it leaves the flame.
+  const end = lamp.x + facing * reach;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const light = ctx.createRadialGradient(lamp.x, lamp.y, 8, lamp.x, lamp.y, reach);
+  const alpha = typeof bright === 'number' ? bright : bright ? 0.42 : 0.26;
+  light.addColorStop(0, `rgba(255,196,100,${alpha})`);
+  light.addColorStop(0.65, `rgba(255,196,100,${alpha * 0.6})`);
+  light.addColorStop(1, 'rgba(255,200,110,0)');
+  ctx.fillStyle = light;
+  ctx.beginPath();
+  ctx.moveTo(lamp.x, lamp.y - 8);
+  ctx.lineTo(end, lamp.y - 150);
+  ctx.lineTo(end, floorY + 8);
+  ctx.lineTo(lamp.x + facing * 60, floorY + 8);
+  ctx.lineTo(lamp.x, lamp.y + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  glow(ctx, lamp.x, lamp.y, 70, 'rgba(255,214,130,0.8)');
+}
+
+/** The farmer with a light sticker rim, so his bulk and raised knife read on any stage; returns his lantern's point. */
 export function drawFarmerRimmed(ctx, x, y, options = {}, rim = '#fff1d2', width = 5) {
   const s = options.scale ?? 1;
-  drawWithRim(ctx, x - 380 * s, y - 480 * s, 760 * s, 520 * s, rim, width, (c) => drawFarmer(c, x, y, options));
+  let lantern = null;
+  drawWithRim(ctx, x - 380 * s, y - 480 * s, 760 * s, 520 * s, rim, width, (c) => {
+    lantern = drawFarmer(c, x, y, options);
+  });
+  return lantern;
 }

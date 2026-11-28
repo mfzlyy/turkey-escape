@@ -118,10 +118,13 @@ function body(ctx, lean, wingLift) {
  * Draw Gus. pose: run | jump | flap | duck | hit | peek | carried | cheer | idle.
  * look: ahead | back. cycle: the running phase. t: seconds, for blinking and swaying.
  */
-export function drawTurkey(ctx, x, y, { pose = 'run', look = 'ahead', cycle = 0, t = 0, scale = 1, alpha = 1, mood = null } = {}) {
+export function drawTurkey(ctx, x, y, { pose = 'run', look = 'ahead', cycle = 0, t = 0, scale = 1, alpha = 1, mood = null, lean = 0, squash = 1 } = {}) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(scale, scale);
+  // squash < 1 flattens him from the feet (anticipation), > 1 stretches him tall (release).
+  ctx.scale(scale / Math.sqrt(squash), scale * squash);
+  // Lean from the feet: forward into a dash, back on his heels when he brakes.
+  if (lean) ctx.rotate(lean);
   ctx.globalAlpha *= alpha;
   const phase = cycle * TAU;
   const face = mood ?? (look === 'back' ? 'scared' : pose === 'hit' ? 'dazed' : 'determined');
@@ -171,9 +174,43 @@ export function drawTurkey(ctx, x, y, { pose = 'run', look = 'ahead', cycle = 0,
   ctx.restore();
 }
 
+/**
+ * Gus as a pumpkin: squatting in the patch with a pumpkin shell pulled over him, googly eyes
+ * peering out, tail tips poking up behind. `nerves` (0..1) makes him tremble while he is stared at.
+ */
+export function drawPumpkinGus(ctx, x, y, { t = 0, nerves = 0, look = 'ahead', squash = 1 } = {}) {
+  ctx.save();
+  ctx.translate(x + Math.sin(t * 40) * 2.5 * nerves, y);
+  ctx.scale(1 / Math.sqrt(squash), squash);
+  for (let i = 0; i < 5; i += 1) {
+    const a = -2.5 + i * 0.28;
+    ellipse(ctx, i % 2 ? '#b14a20' : '#f3e0b5', -30 + Math.cos(a) * 52, -58 + Math.sin(a) * 52, 9, 22, a + Math.PI / 2, 4);
+  }
+  for (let i = -2; i <= 2; i += 1) ellipse(ctx, i % 2 ? '#e8772e' : '#f08a2c', i * 20, -46, 26, 46, 0, 5);
+  ellipse(ctx, '#f19a3a', 0, -46, 22, 46, 0, 0);
+  ctx.strokeStyle = 'rgba(42,18,10,0.45)';
+  ctx.lineWidth = 3;
+  for (const dx of [-26, 0, 26]) {
+    ctx.beginPath();
+    ctx.moveTo(dx, -88);
+    ctx.quadraticCurveTo(dx * 1.3, -46, dx, -4);
+    ctx.stroke();
+  }
+  limb(ctx, '#4f7a2a', [0, -90, 6, -112, 16, -116], 7, 3.5);
+  const pupil = look === 'back' ? -4 : 4;
+  for (const ex of [-18, 18]) {
+    circle(ctx, '#ffffff', ex, -58, 13, 4);
+    circle(ctx, INK, ex + pupil + Math.sin(t * 9 + ex) * 2 * nerves, -56, 5.5, 0);
+  }
+  poly(ctx, BEAK, [-6, -40, 6, -40, 0, -30], 3);
+  limb(ctx, LEG, [-14, -4, -16, 6], 5, 3);
+  limb(ctx, LEG, [14, -4, 16, 6], 5, 3);
+  ctx.restore();
+}
+
 /** Gus with a light sticker rim, so his fan-tailed silhouette reads on any stage. */
 export function drawTurkeyRimmed(ctx, x, y, options = {}, rim = '#fff1d2', width = 5) {
   const s = options.scale ?? 1;
   const carried = options.pose === 'carried';
-  drawWithRim(ctx, x - 160 * s, y - (carried ? 60 : 270) * s, 300 * s, (carried ? 330 : 300) * s, rim, width, (c) => drawTurkey(c, x, y, options));
+  drawWithRim(ctx, x - 160 * s, y - (carried ? 60 : 320) * s, 300 * s, (carried ? 330 : 350) * s, rim, width, (c) => drawTurkey(c, x, y, options));
 }

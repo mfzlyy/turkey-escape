@@ -27,10 +27,17 @@ export const HAZARDS = {
   hay: { w: 156, move: MOVE_HIDE },
   crate: { w: 150, move: MOVE_HIDE },
   table: { w: 200, move: MOVE_HIDE },
+  // A marked pumpkin patch: Gus squats among the pumpkins as one more. Unlike a hiding place it
+  // works in plain sight, but only while he keeps still under the farmer's stare.
+  patch: { w: 176, move: MOVE_HIDE, disguise: true },
 };
 
 export function isHideSpot(entity) {
   return HAZARDS[entity.kind]?.move === MOVE_HIDE;
+}
+
+export function isDisguiseSpot(entity) {
+  return Boolean(HAZARDS[entity.kind]?.disguise);
 }
 
 /** 0 closed, rising to 1 while the oven door rattles, then the blast; returns { stage, k }. */

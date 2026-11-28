@@ -5,7 +5,7 @@
 // one the game actually produced. The same seed always gives the same frame.
 import { createAutopilot } from './autopilot.js';
 import { STEP } from './config.js';
-import { MODE_LUNGE, MODE_STUNNED } from './farmer.js';
+import { MODE_LUNGE, MODE_SEARCH, MODE_STUNNED } from './farmer.js';
 import { HAZARDS, MOVE_DUCK, ovenPhase } from './hazards.js';
 import { recordRun } from './scoring.js';
 import { buttonsFor, SCREEN_END, SCREEN_PLAY, SCREEN_TITLE } from './ui.js';
@@ -46,6 +46,9 @@ const PREDICATES = {
     && near(s, -560, 740, (e) => e.kind === 'chopper' || e.kind === 'knifeRack'),
   /** The kitchen with nothing in the way: the oven blasting, the chopping knife in view, the farmer clear, no pop-up text. */
   kitchenClear: (s) => PREDICATES.kitchen(s) && s.fx.popups.length === 0 && near(s, -480, 700, (e) => e.kind === 'chopper'),
+  /** Gus playing pumpkin in the patch while the farmer, lantern up, does a double take at him. */
+  pumpkin: (s) => s.stageIndex < 2 && s.banner === 0 && s.turkey.disguised && s.farmer.mode === MODE_SEARCH && s.farmer.facing === 1
+    && s.farmer.lookAge > 0.1 && s.farmer.lookAge < 0.4 && s.fx.popups.length === 0,
 };
 
 /** Build the view for the named scene: title, farm, kitchen, caught or escaped. */
@@ -53,7 +56,7 @@ export function stageShot(name, seed) {
   const base = { selected: 0, hover: null, muted: false, news: { best: false, fastest: false, medals: [] } };
   if (PREDICATES[name]) {
     const world = createWorld(seed);
-    play(world, createAutopilot({ skill: 1, seed, sprintGap: 220 }), PREDICATES[name]);
+    play(world, createAutopilot({ skill: 1, seed, sprintGap: 220, disguise: name === 'pumpkin' }), PREDICATES[name]);
     return { ...base, screen: SCREEN_PLAY, state: world.state, shownScore: world.shownScore(), buttons: buttonsFor(SCREEN_PLAY, false), record: blankRecord(), clock: world.state.time };
   }
   if (name === 'caught' || name === 'escaped') {

@@ -36,7 +36,9 @@ export function createAudio(startMuted = false) {
   let step = 0;
   let nextTime = 0;
   let tension = 0;
+  let stealth = false;
   let timer = null;
+  const recent = [];
 
   function unlock() {
     if (!ctx) {
@@ -171,6 +173,25 @@ export function createAudio(startMuted = false) {
     },
     unhide: () => noise(0.15, { freq: 2000, gain: 0.15 }),
     sneak: () => arpeggio([69, 72, 76, 81], 0.06, 'triangle', 0.13, 0.1),
+    // The pumpkin trick: a plucked tiptoe as he squats, a comic "huh? HUH?" double take each time
+    // the farmer turns back to stare, a cheeky flourish if Gus gets away with it, a sting if not.
+    disguise: () => {
+      noise(0.2, { freq: 900, q: 0.8, gain: 0.18, slide: 400 });
+      arpeggio([64, 60, 57], 0.09, 'triangle', 0.12, 0.12);
+    },
+    doubleTake: () => {
+      tone(330, 0.1, { type: 'square', gain: 0.07, slide: 392, filter: 1600 });
+      tone(392, 0.16, { type: 'square', gain: 0.08, slide: 523, when: ctx.currentTime + 0.16, filter: 1600 });
+    },
+    breath: () => noise(0.5, { freq: 700, q: 0.5, gain: 0.05, slide: 500 }),
+    trick: () => {
+      arpeggio([67, 72, 76, 79, 84], 0.055, 'triangle', 0.14, 0.1);
+      tone(midi(60), 0.3, { type: 'sine', gain: 0.2, when: ctx.currentTime + 0.3 });
+    },
+    unmasked: () => {
+      tone(midi(58), 0.3, { type: 'sawtooth', gain: 0.12, slide: midi(46), filter: 1800 });
+      noise(0.25, { freq: 1200, gain: 0.2 });
+    },
     spotted: () => {
       tone(880, 0.2, { gain: 0.09 });
       tone(933, 0.2, { gain: 0.09 });
@@ -195,6 +216,10 @@ export function createAudio(startMuted = false) {
     caught: () => [67, 66, 65, 64].forEach((n, i) => tone(midi(n - 12), i === 3 ? 0.8 : 0.3, { type: 'sawtooth', gain: 0.14, filter: 1200, vibrato: i === 3 ? 6 : 0, when: ctx.currentTime + i * 0.32 })),
     escaped: () => {
       const start = ctx.currentTime;
+      // The back door creaks open, then slams on the farmer (in step with the picture), under the cadence.
+      noise(0.4, { freq: 500, q: 6, gain: 0.12, slide: 900 });
+      tone(90, 0.35, { type: 'sine', slide: 40, gain: 0.55, when: start + 0.9 });
+      noise(0.2, { type: 'lowpass', freq: 900, gain: 0.4, when: start + 0.9 });
       const tune = [[67, 0, 0.12], [71, 0.12, 0.12], [74, 0.24, 0.12], [79, 0.36, 0.3], [76, 0.72, 0.12], [79, 0.84, 0.12], [83, 0.96, 0.6]];
       for (const [note, at, length] of tune) {
         tone(midi(note), length + 0.1, { type: 'square', gain: 0.11, when: start + at, filter: 3600 });
@@ -223,6 +248,11 @@ export function createAudio(startMuted = false) {
     if (s % 4 === 0) tone(midi(root - 12 + (s % 8 === 4 ? 7 : 0)), beat * 3, { type: 'triangle', gain: 0.32, when: time, bus: musicBus });
     if (s % 4 === 2) for (const interval of [0, third, 7]) tone(midi(root + 12 + interval), beat * 1.2, { type: 'square', gain: 0.045, when: time, bus: musicBus, filter: 2200 });
     const note = song.notes[step % song.notes.length];
+    // Hiding or playing pumpkin, the band holds its breath: no drums, the tune drops to soft plucks.
+    if (stealth) {
+      if (note && s % 4 === 0) tone(midi(note - 12), beat * 2, { type: 'triangle', gain: 0.07, when: time, bus: musicBus, filter: 1400 });
+      return;
+    }
     if (note) tone(midi(note), beat * 1.6, { type: song.lead, gain: 0.1 + tension * 0.03, when: time, bus: musicBus, filter: song.lead === 'sawtooth' ? 2600 : 3600 });
     if (s % 8 === 0) tone(150, 0.18, { type: 'sine', slide: 45, gain: 0.5, when: time, bus: musicBus });
     if (s % 8 === 4) noise(0.12, { type: 'bandpass', freq: 1800, q: 0.7, gain: 0.22, when: time, bus: musicBus });
@@ -241,7 +271,14 @@ export function createAudio(startMuted = false) {
   return {
     unlock,
     play(name) {
-      if (ctx && !muted && SOUNDS[name]) SOUNDS[name]();
+      const audible = Boolean(ctx && !muted && SOUNDS[name]);
+      recent.push({ name, audible });
+      if (recent.length > 40) recent.shift();
+      if (audible) SOUNDS[name]();
+    },
+    /** The last few sounds asked for and whether each was actually heard (for the test hook). */
+    get recent() {
+      return recent.slice();
     },
     /** title, farmyard, barn, kitchen, or null for silence. */
     setMusic(name) {
@@ -253,6 +290,10 @@ export function createAudio(startMuted = false) {
     },
     setTension(value) {
       tension = Math.max(0, Math.min(1, value));
+    },
+    /** True while Gus hides or plays pumpkin: the music thins to a held-breath pluck. */
+    setStealth(value) {
+      stealth = value;
     },
     get muted() {
       return muted;

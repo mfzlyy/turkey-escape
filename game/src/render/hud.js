@@ -4,7 +4,7 @@
 // off screen, and the prompts that teach each danger the first time it shows up.
 import { FARMER, GROUND_Y, PIXELS_PER_METRE, TURKEY, VIEW } from '../config.js';
 import { MODE_SEARCH, MODE_THROW, MODE_WINDUP } from '../farmer.js';
-import { HAZARDS, MOVE_HIDE, MOVE_SLOW } from '../hazards.js';
+import { HAZARDS, isDisguiseSpot, MOVE_HIDE, MOVE_SLOW } from '../hazards.js';
 import { COURSE_LENGTH, STAGES } from '../stages.js';
 import { box, circle, clamp01, easeBack, ellipse, INK, limb, poly } from './ink.js';
 import { drawText, measureText } from './lettering.js';
@@ -130,7 +130,7 @@ function sightStatus(ctx, state, t) {
     color = farmer.facing === 1 ? '#ffd36b' : '#7cf2c2';
     open = farmer.facing === 1;
   } else if (state.turkey.hidden) {
-    label = 'HIDING';
+    label = state.turkey.disguised ? 'JUST A PUMPKIN' : 'HIDING';
   } else if (farmer.sees) {
     label = 'SPOTTED!';
     color = '#ff6b4a';
@@ -199,7 +199,7 @@ export function drawHud(ctx, state, shown, muted, hover, t, furthest = 0) {
   score(ctx, shown, state);
   drawCornerButtons(ctx, muted, hover);
   const farmerScreen = TURKEY.screenX - state.farmer.gap;
-  if (farmerScreen < -70 && !state.turkey.hidden) {
+  if (farmerScreen < -70 && !state.turkey.hidden && state.phase === 'run') {
     box(ctx, 'rgba(42,18,10,0.72)', 10, 400, 118, 70, 14, 4);
     box(ctx, '#eec35c', 28, 420, 40, 18, 6, 3.5);
     box(ctx, '#eec35c', 36, 406, 24, 18, 5, 3.5);
@@ -231,22 +231,29 @@ export function drawCues(ctx, state, camX, t) {
   if (farmer.mode === MODE_WINDUP) {
     const k = 1 - farmer.timer / FARMER.lungeWindup;
     drawText(ctx, '!', farmerSX + 20, GROUND_Y - 380, { size: 70 + k * 20, align: 'center', fill: ['#fff07a', '#ff6b4a'] });
-    if (!turkey.hidden) bubble(ctx, gx, GROUND_Y - 200, 'JUMP HIS DIVE!', { fill: '#ffe066', pulse: Math.sin(t * 20) });
+    // Lifted clear of any score or "THAT'S NO PUMPKIN!" pop-up rising over Gus, so the two never stack.
+    if (!turkey.hidden) bubble(ctx, gx, GROUND_Y - (state.fx.popups.length ? 290 : 200), 'JUMP HIS DIVE!', { fill: '#ffe066', pulse: Math.sin(t * 20) });
   }
   if (turkey.hidden && farmer.mode === MODE_SEARCH) {
     const go = farmer.facing === -1;
-    bubble(ctx, gx, GROUND_Y - 170, go ? 'GO! →' : 'WAIT...', { fill: go ? '#7cf2c2' : '#fff4dc', pulse: go ? Math.sin(t * 16) : 0 });
-    drawText(ctx, '?', farmerSX + 40, GROUND_Y - 390 + Math.sin(t * 5) * 6, { size: 56, align: 'center', fill: '#ffe066' });
+    bubble(ctx, gx + (turkey.disguised ? 70 : 0), GROUND_Y - 170, go ? 'GO! →' : turkey.disguised ? 'HOLD STILL...' : 'WAIT...', { fill: go ? '#7cf2c2' : '#fff4dc', pulse: go ? Math.sin(t * 16) : 0 });
+    // Staring at the odd pumpkin he does a double take ("?!") each time he turns back to it.
+    const doubleTake = turkey.disguised && farmer.facing === 1 && farmer.lookAge < 0.45;
+    drawText(ctx, doubleTake ? '?!' : '?', farmerSX + 40, GROUND_Y - 390 + Math.sin(t * 5) * 6 - (doubleTake ? 14 : 0), { size: doubleTake ? 66 : 56, align: 'center', fill: '#ffe066' });
   }
   if (state.hideCandidate && !turkey.hidden) {
     const spot = state.hideCandidate;
-    const seen = farmer.sees;
-    bubble(ctx, spot.x + spot.w / 2 - camX, GROUND_Y - 150, seen ? '↓ HIDE?  HE CAN SEE YOU' : '↓ HIDE', { fill: seen ? '#ffd0b0' : '#9fd8ff', size: seen ? 18 : 22, pulse: seen ? 0 : Math.sin(t * 8) * 0.5 });
+    const sx = spot.x + spot.w / 2 - camX;
+    if (isDisguiseSpot(spot)) bubble(ctx, sx, GROUND_Y - 170, '↓ BE A PUMPKIN!', { fill: '#ffb347', size: 22, pulse: Math.sin(t * 8) * 0.5 });
+    else {
+      const seen = farmer.sees;
+      bubble(ctx, sx, GROUND_Y - 150, seen ? '↓ HIDE?  HE CAN SEE YOU' : '↓ HIDE', { fill: seen ? '#ffd0b0' : '#9fd8ff', size: seen ? 18 : 22, pulse: seen ? 0 : Math.sin(t * 8) * 0.5 });
+    }
   }
   for (const entity of state.course.entities) {
     const sx = entity.x - camX;
     if (sx > VIEW.width + 50) break;
-    if (entity.hint && !entity.passed && entity !== state.hideCandidate) drawHazardHint(ctx, entity, sx, gx, turkey, t);
+    if (entity.hint && !entity.passed && !entity.used && entity !== state.hideCandidate) drawHazardHint(ctx, entity, sx, gx, turkey, t);
   }
 }
 
