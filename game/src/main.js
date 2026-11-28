@@ -2,8 +2,10 @@
 // a short freeze on big hits); the renderer paints whichever screen is up. Screens: title, how to
 // play, the run, paused, and the end (caught or escaped). Sound follows what the run reports.
 //
-// ?seed=N fixes the course. ?shot=title|barn|flop|kitchen|caught|escaped stages that scene for a
-// screenshot instead (see shots.js) and sets window.__shotReady once it is painted.
+// ?seed=N fixes the course for every run. ?shot=title|barn|flop|kitchen|kitchenClear|caught|escaped
+// stages that scene for a screenshot instead (see shots.js) and sets window.__shotReady once painted.
+// Test-only: ?probe exposes a read-only view of the run, and ?probe&rotate makes each new run step
+// on from the seed (N, N+1, ...) so a browser test gets varied but repeatable courses.
 import { createAudio } from './audio.js';
 import { STEP } from './config.js';
 import { chopperDrop, ovenPhase } from './hazards.js';
@@ -21,6 +23,8 @@ const END_LOCK = 0.6;
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+/** Only a test that asks for it (?probe&rotate) gets a fresh, repeatable course per new run under ?seed. */
+const rotateSeed = params.has('probe') && params.has('rotate');
 const randomSeed = () => Math.floor(Math.random() * 4294967296);
 
 const canvas = document.getElementById('game');
@@ -79,6 +83,10 @@ function runGame() {
   let result = null;
   let news = null;
   let endShownAt = 0;
+  let courseSeed = 0;
+  let newRuns = 0;
+  const courseTries = new Map();
+  const courseBests = new Map();
 
   function go(next) {
     screen = next;
@@ -88,8 +96,23 @@ function runGame() {
     if (next === SCREEN_END) audio.setMusic(null);
   }
 
-  function startRun() {
-    world.reset(Number.isInteger(seedParam) ? seedParam : randomSeed());
+  /** The course a new run gets: random, or ?seed=N's every time (stepping on only under ?probe&rotate). */
+  function nextCourseSeed() {
+    if (!Number.isInteger(seedParam)) return randomSeed();
+    return rotateSeed ? seedParam + newRuns : seedParam;
+  }
+
+  /**
+   * A new run (title RUN!, end-screen NEW RUN) or the same course again (end-screen RETRY, pause
+   * RESTART, R), where this visit's best on that course is the score to beat.
+   */
+  function startRun(sameCourse = false) {
+    if (!sameCourse) {
+      courseSeed = nextCourseSeed();
+      newRuns += 1;
+    }
+    world.reset(courseSeed);
+    courseTries.set(courseSeed, (courseTries.get(courseSeed) ?? 0) + 1);
     accumulator = 0;
     go(SCREEN_PLAY);
     audio.setMusic(STAGES[0].id);
@@ -105,7 +128,8 @@ function runGame() {
 
   function activate(id) {
     audio.play('click');
-    if (id === 'play' || id === 'restart') startRun();
+    if (id === 'play' || id === 'newrun') startRun(false);
+    else if (id === 'retry' || id === 'restart') startRun(true);
     else if (id === 'howto') go(SCREEN_HOWTO);
     else if (id === 'back' || id === 'quit') go(SCREEN_TITLE);
     else if (id === 'mute') toggleMute();
@@ -132,7 +156,7 @@ function runGame() {
     }
     if (input.pressedAction(keys, 'mute')) toggleMute();
     if (input.pressedAction(keys, 'restart') && (screen === SCREEN_END || screen === SCREEN_PAUSED)) {
-      activate('restart');
+      activate('retry');
       return;
     }
     if (screen === SCREEN_END && input.pressedAction(keys, 'pause')) {
@@ -159,9 +183,12 @@ function runGame() {
   function finish() {
     result = world.state.result;
     news = recordRun(record, result);
+    const before = courseBests.get(courseSeed) ?? 0;
+    courseBests.set(courseSeed, Math.max(before, result.score));
+    news.course = { id: courseSeed % 10000, tries: courseTries.get(courseSeed) ?? 1, best: Math.max(before, result.score), beaten: before > 0 && result.score > before, toBeat: before };
     go(SCREEN_END);
     endShownAt = clock;
-    announce(`${result.escaped ? 'Escaped' : 'Caught'}. Score ${result.score}. Grade ${result.grade}. ${result.escaped ? '' : `${tipFor(result.cause)}. `}Press Enter or R to run again.`);
+    announce(`${result.escaped ? 'Escaped' : 'Caught'}. Score ${result.score}. Grade ${result.grade}. ${result.escaped ? '' : `${tipFor(result.cause)}. `}Enter for a new course, R to retry this one.`);
   }
 
   /** Presses wait here until a simulation step takes them: a fast display runs frames with no step. */
@@ -215,7 +242,7 @@ function runGame() {
     if (document.hidden && screen === SCREEN_PLAY) go(SCREEN_PAUSED);
   });
   // ?probe lets a test harness read (never change) the live run while it plays with real input.
-  if (params.has('probe')) window.__probe = { state: () => world.state, screen: () => screen, muted: () => audio.muted, record: () => record };
+  if (params.has('probe')) window.__probe = { state: () => world.state, screen: () => screen, muted: () => audio.muted, record: () => record, course: () => ({ seed: courseSeed, tries: courseTries.get(courseSeed) ?? 0, best: courseBests.get(courseSeed) ?? 0 }), news: () => news };
   audio.setMusic('title');
   announce('Not On The Menu. Press Enter or click Run to start.');
   requestAnimationFrame(frame);

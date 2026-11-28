@@ -2,7 +2,7 @@
 
 Use Node 22: `source ~/.nvm/nvm.sh && nvm use 22`.
 
-- Play locally: `node serve.ts` then open http://localhost:8080 (`?seed=N` fixes the course).
+- Play locally: `node serve.ts` then open http://localhost:8080 (`?seed=N` fixes the course for every run; test-only `?probe&rotate&seed=N` steps each new run to N+1, N+2, ...).
 - Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` (run twice into two dirs and `diff -r`: both runs must match).
 - Screenshots: with the server running, `node tools/capture.mjs --base http://localhost:8080/ --shots shots.json --out screenshots` (Chrome's own JPEG captures of the `?shot=` scenes; each must stay under 256 KiB, 3 or 4 files).
 - Balance: `node tools/balance.mjs 100` (headless autopilot runs; the two "player" profiles model human reaction time and timing jitter, and should keep escaping most runs).

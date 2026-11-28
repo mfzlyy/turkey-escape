@@ -24,8 +24,9 @@ export function buttonsFor(screen, muted) {
       return column(480, 250, 320, 62, 14, [['resume', 'RESUME'], ['restart', 'RESTART'], ['mute', sound], ['quit', 'QUIT TO TITLE']]);
     case SCREEN_END:
       return [
-        { id: 'restart', label: 'RUN AGAIN', x: 726, y: 598, w: 260, h: 70 },
-        { id: 'quit', label: 'MENU', x: 1002, y: 598, w: 200, h: 70 },
+        { id: 'newrun', label: 'NEW RUN', x: 726, y: 598, w: 206, h: 64 },
+        { id: 'retry', label: 'RETRY', x: 944, y: 598, w: 150, h: 64 },
+        { id: 'quit', label: 'MENU', x: 1106, y: 598, w: 118, h: 64 },
       ];
     case SCREEN_PLAY:
       return [

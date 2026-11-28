@@ -3,7 +3,9 @@
 // It walks the title menu by mouse and keyboard, toggles sound, opens how-to-play, plays one run
 // with the autopilot's decisions turned into key presses (pausing and muting along the way) to
 // an ending, restarts from the end screen, tests each control on its own, lets a run end in a
-// capture, quits to the title, and reports page errors and any request that leaves the game.
+// capture, retries the same course and deals a new one, quits to the title, checks that ?seed
+// alone pins one course for every run and restart, and reports page errors and any request that
+// leaves the game.
 //   node tools/playtest.mjs [--base http://localhost:8080/] [--out /tmp/playtest] [--seed 4242]
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -189,7 +191,9 @@ await send('Network.enable');
 await send('Log.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-await send('Page.navigate', { url: `${base}?probe&seed=${seed}` });
+// The routes below ask for ?rotate on purpose, so each new run gets its own repeatable course;
+// a later section reloads with ?seed alone to check that it pins one course, as players get it.
+await send('Page.navigate', { url: `${base}?probe&rotate&seed=${seed}` });
 for (let i = 0; i < 100 && !(await evaluate('Boolean(window.__probe)')); i += 1) await sleep(100);
 await evaluate(BOT);
 await frames();
@@ -344,16 +348,26 @@ await tap('Space');
 await sleep(80);
 check('a jump still mashed right after the capture does not restart unseen', (await screen()) === 'end');
 await snap('B-end');
+const courseB = await evaluate('window.__probe.course()');
+const signature = "window.__probe.state().course.entities.slice(0, 12).map((e) => e.kind + '@' + Math.round(e.x)).join(',')";
+const layoutB = await evaluate(signature);
 await sleep(600);
 await tap('KeyR');
 await sleep(120);
 check('R on the end screen retries', (await screen()) === 'play', `caught → running again in ${((Date.now() - caughtAt) / 1000).toFixed(2)} s; last feather lost to: ${stateB.result?.cause}`);
+const courseRetry = await evaluate('window.__probe.course()');
+check('R retries the very same course and counts the try', courseRetry.seed === courseB.seed && courseRetry.tries === courseB.tries + 1 && (await evaluate(signature)) === layoutB, `course #${courseB.seed % 10000}, try ${courseRetry.tries}, best so far ${courseRetry.best}`);
 
-// Run B2: caught again, then retry with the mouse.
+// Run B2: caught again on the same course; the end screen names the score to beat; then a new course by mouse.
 for (let i = 0; i < 1200 && (await screen()) !== 'end'; i += 1) await sleep(50);
+const newsRetry = await evaluate('window.__probe.news()');
+check('the retry end screen carries the course goal', newsRetry?.course?.tries === courseRetry.tries && newsRetry.course.best >= courseB.best, JSON.stringify(newsRetry?.course));
+await snap('B2-end-course-goal');
 await sleep(700);
-await click(856, 633);
-check('click RUN AGAIN starts a new run', (await screen()) === 'play');
+await click(829, 630);
+check('click NEW RUN starts a new run', (await screen()) === 'play');
+const courseNew = await evaluate('window.__probe.course()');
+check('NEW RUN deals a different course', courseNew.seed !== courseB.seed && courseNew.tries === 1 && (await evaluate(signature)) !== layoutB, `course #${courseNew.seed % 10000}`);
 await tap('Escape');
 await sleep(120);
 check('Escape pauses', (await screen()) === 'paused');
@@ -371,7 +385,7 @@ const stateC = await evaluate('(() => { const s = window.__probe.state(); return
 check('run C: he winds up, dives, and belly-flops when Gus jumps it', runC.seen.windup && stateC.stats.flops > 0, `flops ${stateC.stats.flops}, ${stateC.result?.escaped ? 'escaped' : 'caught'} at ${Math.round(runC.info.time)}s`);
 check('run C: he aims and throws carving knives, and Gus dodges them', runC.seen.aim && runC.seen.knife && stateC.stats.knifeDodges > 0, `dodged ${stateC.stats.knifeDodges}`);
 await sleep(300);
-await click(1102, 633);
+await click(1165, 630);
 check('click MENU on the end screen goes to the title', (await screen()) === 'title');
 
 // Run D: an ordinary keyboard route: arrows and Space only, no hiding, a person's reaction time
@@ -380,10 +394,52 @@ await sleep(300);
 await tap('Enter');
 await sleep(300);
 await evaluate('window.__startBot({ skill: 1, hide: false, reaction: 0.22, jitter: 0.06, seed: 21 })');
-const runD = await playRun('D', null, 150);
+let firstLife = null;
+const runD = await playRun('D', async (info) => {
+  if (!firstLife && info.time >= 30) {
+    firstLife = await evaluate("(() => { const s = window.__probe.state(); return { jumped: s.cleared.has('jump'), ducked: s.cleared.has('duck'), feathers: s.turkey.feathers, metres: Math.round(s.turkey.x / 40), stage: s.stageIndex + 1, banner: s.banner }; })()");
+    await snap('D-30s');
+  }
+}, 150);
+check('first 30 s of an ordinary run: first jump and duck cleared, still running', firstLife?.jumped && firstLife.ducked && firstLife.feathers > 0, JSON.stringify(firstLife));
 const stateD = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result }; })()');
 check('an ordinary keyboard route (no hiding, human timing) escapes', stateD.result?.escaped, stateD.result ? `${stateD.result.escaped ? 'ESCAPED' : 'CAUGHT'} in ${stateD.result.time.toFixed(1)} s, feathers ${stateD.result.feathers}, grade ${stateD.result.grade}` : 'no result');
 await snap('D-end');
+
+// Fixed seed, as a player uses it: ?seed=N with no ?rotate pins the course for every run, and
+// pause RESTART, P then R, NEW RUN and the end screen's R all replay that same route.
+await releaseAll();
+await send('Page.navigate', { url: `${base}?probe&seed=777` });
+for (let i = 0; i < 100 && !(await evaluate('Boolean(window.__probe)')); i += 1) await sleep(100);
+await frames();
+const layout = () => evaluate(signature);
+await tap('Enter');
+await sleep(200);
+const fixedFirst = await evaluate('window.__probe.course()');
+const fixedLayout = await layout();
+check('?seed=N pins the first run to course N', fixedFirst.seed === 777 && fixedFirst.tries === 1, `course ${fixedFirst.seed}`);
+await sleep(1500);
+await tap('KeyP');
+await click(640, 357);
+const afterPauseRestart = await evaluate('window.__probe.course()');
+check('pause RESTART replays the same route from the start', (await screen()) === 'play' && afterPauseRestart.seed === 777 && afterPauseRestart.tries === 2 && (await layout()) === fixedLayout && (await evaluate('window.__probe.state().time')) < 1, `try ${afterPauseRestart.tries}`);
+await sleep(800);
+await tap('KeyP');
+await tap('KeyR');
+const afterPauseR = await evaluate('window.__probe.course()');
+check('P then R also replays the same route', (await screen()) === 'play' && afterPauseR.seed === 777 && afterPauseR.tries === 3, `try ${afterPauseR.tries}`);
+for (let i = 0; i < 1200 && (await screen()) !== 'end'; i += 1) await sleep(50);
+await sleep(700);
+await snap('fixed-seed-end');
+await click(829, 630);
+const fixedNew = await evaluate('window.__probe.course()');
+check('with ?seed=N, NEW RUN keeps course N too (pinned, not rotated)', (await screen()) === 'play' && fixedNew.seed === 777 && (await layout()) === fixedLayout, `course ${fixedNew.seed}, try ${fixedNew.tries}`);
+for (let i = 0; i < 1200 && (await screen()) !== 'end'; i += 1) await sleep(50);
+await sleep(700);
+await tap('KeyR');
+const fixedRetry = await evaluate('window.__probe.course()');
+check('end-screen R on a pinned course replays it', (await screen()) === 'play' && fixedRetry.seed === 777 && fixedRetry.tries === fixedNew.tries + 1, `try ${fixedRetry.tries}`);
+await releaseAll();
 
 await sleep(300);
 const local = [...requests].filter((url) => url.startsWith(base)).map((url) => url.slice(base.length) || '/');

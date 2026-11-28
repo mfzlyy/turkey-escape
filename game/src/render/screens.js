@@ -13,13 +13,18 @@ import { drawTurkeyRimmed } from './turkeyArt.js';
 
 const G = GROUND_Y;
 
+/** A menu button; the selected one lifts, turns gold and gets an arrow, and its label shrinks to fit beside it. */
 export function drawButton(ctx, button, active) {
   const lift = active ? -4 : 0;
   box(ctx, INK, button.x, button.y + 7, button.w, button.h, 16, 0);
   box(ctx, active ? '#ffd23f' : '#fff4dc', button.x, button.y + lift, button.w, button.h, 16, 5);
-  if (active) drawText(ctx, '→', button.x + 22, button.y + button.h / 2 + lift, { size: 22, fill: '#b5332a', shadow: 0, outline: 0, ink: '#b5332a' });
-  drawText(ctx, button.label, button.x + button.w / 2 + (active ? 10 : 0), button.y + button.h / 2 + lift, {
-    size: button.h > 64 ? 30 : 24, align: 'center', fill: active ? '#7a1f16' : '#3a2016', shadow: 0, outline: 0, ink: active ? '#7a1f16' : '#3a2016',
+  const left = button.x + (active ? 44 : 16);
+  const right = button.x + button.w - 16;
+  const base = button.h > 64 ? 30 : 24;
+  const size = Math.min(base, (base * (right - left)) / measureText(button.label, base));
+  if (active) drawText(ctx, '→', button.x + 16, button.y + button.h / 2 + lift, { size: 20, fill: '#b5332a', shadow: 0, outline: 0, ink: '#b5332a' });
+  drawText(ctx, button.label, (left + right) / 2, button.y + button.h / 2 + lift, {
+    size, align: 'center', fill: active ? '#7a1f16' : '#3a2016', shadow: 0, outline: 0, ink: active ? '#7a1f16' : '#3a2016',
   });
 }
 
@@ -99,8 +104,9 @@ export function drawTitle(ctx, view) {
   box(ctx, 'rgba(42,18,10,0.72)', 912, 584, 320, 92, 14, 4);
   drawText(ctx, `BEST  ${record.best}`, 932, 612, { size: 22, fill: '#ffe066' });
   drawText(ctx, `MEDALS  ${record.medals.length}/${MEDALS.length}`, 932, 650, { size: 22, fill: '#9fd8ff' });
-  box(ctx, 'rgba(42,18,10,0.72)', 20, 640, 600, 48, 14, 4);
-  drawText(ctx, '← → SPEED   SPACE JUMP   ↓ DUCK / HIDE', 40, 664, { size: 18, fill: '#fff4dc' });
+  box(ctx, 'rgba(42,18,10,0.72)', 20, 620, 600, 68, 14, 4);
+  drawText(ctx, 'SPACE JUMP    ↓ DUCK / HIDE    ← → SPEED', 40, 641, { size: 16, fill: '#fff4dc' });
+  drawText(ctx, "GOAL: OUT THE KITCHEN'S BACK DOOR!", 40, 669, { size: 15, fill: '#ffe066' });
 }
 
 function keycap(ctx, x, y, label) {
@@ -119,7 +125,7 @@ const HOWTO = [
   [['↓'], 'AT HAY, CRATES OR A TABLE: HIDE. IF HE DID NOT'],
   [[], 'SEE YOU GO IN, HE SEARCHES: SLIP OUT WHEN HIS BACK TURNS'],
   [[], 'JUMP HIS DIVE AND HE BELLY-FLOPS. CORN REFILLS DASH.'],
-  [['P', 'M', 'R'], 'PAUSE  /  SOUND  /  RETRY WHEN PAUSED OR DONE'],
+  [['P', 'M', 'R'], 'PAUSE  /  SOUND  /  RETRY THE SAME COURSE'],
 ];
 
 export function drawHowto(ctx, view) {
@@ -163,15 +169,81 @@ function caughtScene(ctx, t) {
   ctx.restore();
 }
 
+/** A firework of autumn sparks: rays that burst out from (x, y) and fade, on a loop of `period` seconds. */
+function firework(ctx, x, y, t, period, colors) {
+  const k = (t % period) / period;
+  if (k > 0.7) return;
+  const p = k / 0.7;
+  const r = 30 + 80 * Math.sqrt(p);
+  ctx.save();
+  ctx.globalAlpha = 1 - p * p;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 14; i += 1) {
+    const a = (i / 14) * Math.PI * 2;
+    ctx.strokeStyle = colors[i % colors.length];
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55 + p * 20);
+    ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r + p * 30);
+    ctx.stroke();
+  }
+  ctx.restore();
+  glow(ctx, x, y, r * 1.2, 'rgba(255,210,120,0.35)', 1 - p);
+}
+
+function corn(ctx, x, y) {
+  for (let i = -2; i <= 2; i += 1) limb(ctx, '#d9a64a', [x, y, x + i * 9, y - 70 - Math.abs(i) * -6], 6, 3);
+  limb(ctx, '#7a3a14', [x - 16, y - 30, x + 16, y - 30], 5, 2);
+}
+
+/** The payoff: Gus cheering on a moonlit hilltop, fireworks overhead, the farmer fuming far behind. */
 function escapedScene(ctx, t) {
   drawBackdrop(ctx, 3, 20000, 0, 1280, t);
-  box(ctx, '#a8492b', 30, 470, 130, 142, 4, 4);
-  poly(ctx, '#7a2f1e', [20, 470, 95, 410, 170, 470], 4);
-  box(ctx, '#ffd27a', 70, 520, 46, 92, 3, 4);
-  glow(ctx, 93, 560, 90, 'rgba(255,190,90,0.6)');
-  drawFarmer(ctx, 93, G, { pose: 'fist', t, scale: 0.34 });
-  ellipse(ctx, '#1b2440', 420, 760, 330, 250, 0, 5);
-  drawTurkeyRimmed(ctx, 420, 520 + Math.abs(Math.sin(t * 5)) * -10, { pose: 'cheer', t, scale: 1.55, mood: 'happy' }, '#ffe9a8', 7);
+  glow(ctx, 380, 360, 420, 'rgba(255,236,190,0.5)');
+  circle(ctx, '#fff6d8', 380, 360, 215, 0);
+  circle(ctx, 'rgba(230,214,170,0.6)', 230, 300, 30, 0);
+  circle(ctx, 'rgba(230,214,170,0.6)', 540, 420, 24, 0);
+  circle(ctx, 'rgba(230,214,170,0.6)', 500, 240, 16, 0);
+  firework(ctx, 150, 260, t, 1.6, ['#ffd23f', '#e8772e', '#fff4dc']);
+  firework(ctx, 600, 230, t + 0.7, 1.9, ['#ff6b4a', '#ffd23f', '#9dffd9']);
+  firework(ctx, 560, 420, t + 1.2, 2.2, ['#f0a23a', '#fff4dc', '#c8402a']);
+  ellipse(ctx, '#202b4c', 120, 700, 420, 200, 0, 5);
+  ellipse(ctx, '#2c3b62', 380, 760, 360, 230, 0, 5);
+  box(ctx, '#a8492b', 30, 520, 120, 100, 4, 4);
+  poly(ctx, '#7a2f1e', [20, 520, 90, 466, 160, 520], 4);
+  box(ctx, '#ffd27a', 66, 560, 44, 60, 3, 4);
+  glow(ctx, 88, 580, 110, 'rgba(255,190,90,0.7)');
+  drawFarmer(ctx, 88, 622, { pose: 'fist', t, scale: 0.42 });
+  drawText(ctx, '!!', 120, 430 + Math.sin(t * 12) * 3, { size: 28, fill: '#ff6b4a' });
+  corn(ctx, 220, 580);
+  for (const [x, y, r] of [[560, 590, 26], [600, 600, 20], [250, 600, 18]]) {
+    ellipse(ctx, '#e8772e', x, y, r * 1.2, r, 0, 4);
+    limb(ctx, '#4f7a2a', [x, y - r, x + 4, y - r - 10], 5, 2);
+  }
+  fallingLeaves(ctx, t, 10);
+  const hop = Math.abs(Math.sin(t * 5)) * -16;
+  ellipse(ctx, 'rgba(10,14,30,0.45)', 380, 552, 90, 14, 0, 0);
+  drawTurkeyRimmed(ctx, 380, 548 + hop, { pose: 'cheer', t, scale: 1.75, mood: 'happy' }, '#ffe9a8', 8);
+  ctx.save();
+  ctx.strokeStyle = '#fff4dc';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 5;
+  for (const [a, len] of [[-2.6, 40], [-2.2, 30], [-0.6, 30], [-0.95, 40]]) {
+    ctx.beginPath();
+    ctx.moveTo(380 + Math.cos(a) * 210, 360 + Math.sin(a) * 150);
+    ctx.lineTo(380 + Math.cos(a) * (210 + len), 360 + Math.sin(a) * (150 + len));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** The same-course goal: which course this was, how many tries, and the score to beat on it. */
+function courseLine(ctx, course) {
+  if (!course) return;
+  const id = String(course.id).padStart(4, '0');
+  if (course.beaten) drawText(ctx, `COURSE #${id} RECORD! BEAT ${course.toBeat}`, 916, 226, { size: 15, align: 'center', fill: '#7cf2c2' });
+  else if (course.tries > 1) drawText(ctx, `COURSE #${id}  TRY ${course.tries}  TO BEAT: ${course.best}`, 916, 226, { size: 15, align: 'center', fill: '#9fd8ff' });
+  else drawText(ctx, `COURSE #${id}  R: RETRY IT`, 916, 226, { size: 15, align: 'center', fill: '#9fd8ff' });
 }
 
 function statRow(ctx, x, y, label, value) {
@@ -195,7 +267,7 @@ export function drawEnd(ctx, view) {
   drawText(ctx, title, 340, 92, { size: 96, align: 'center', fill: result.escaped ? ['#fff7b0', '#ffc23a', '#e8771e'] : ['#ffd0b0', '#ff5a3c', '#b11f16'], weight: 1.15, wobble: 0.6 });
   drawText(ctx, result.escaped ? 'NOT ON THE MENU THIS YEAR!' : 'GUS IS ON THE MENU...', 340, 170, { size: 26, align: 'center', fill: '#fff4dc' });
 
-  box(ctx, 'rgba(42,18,10,0.86)', 700, 40, 548, 650, 24, 6);
+  box(ctx, 'rgba(42,18,10,0.94)', 700, 40, 548, 650, 24, 6);
   drawText(ctx, 'SCORE', 730, 72, { size: 18, fill: '#e9c9a0' });
   drawText(ctx, String(result.score), 730, 136, { size: 60, fill: ['#fff7d6', '#ffc84a'] });
   if (news.best) {
@@ -231,10 +303,11 @@ export function drawEnd(ctx, view) {
   const next = MEDALS.find((medal) => !record.medals.includes(medal.id));
   if (next) drawText(ctx, `NEXT: ${next.detail}`, 974, 570, { size: 15, align: 'center', fill: '#9fd8ff' });
   if (news.furthest && !news.best && !result.escaped) drawText(ctx, 'FURTHEST YET!', 1000, 186, { size: 18, fill: '#7cf2c2' });
+  courseLine(ctx, news.course);
   const ready = view.endReady ?? 1;
   ctx.save();
   ctx.globalAlpha = 0.4 + 0.6 * ready;
   drawButtons(ctx, view.buttons, view.selected, view.hover);
   ctx.restore();
-  drawText(ctx, 'ENTER OR R: RUN AGAIN     ESC: MENU', 974, 680, { size: 12, align: 'center', fill: '#e9c9a0', shadow: 0, outline: 2 });
+  drawText(ctx, 'ENTER: NEW RUN     R: SAME COURSE     ESC: MENU', 974, 680, { size: 12, align: 'center', fill: '#e9c9a0', shadow: 0, outline: 2 });
 }

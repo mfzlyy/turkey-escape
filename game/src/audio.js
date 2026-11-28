@@ -128,7 +128,18 @@ export function createAudio(startMuted = false) {
   }
 
   const SOUNDS = {
-    jump: () => tone(330, 0.14, { slide: 720, gain: 0.1, filter: 3000 }),
+    jump: () => {
+      tone(300, 0.16, { slide: 760, gain: 0.11, filter: 3200 });
+      noise(0.06, { type: 'lowpass', freq: 700, gain: 0.18 });
+    },
+    clear: () => {
+      tone(784, 0.07, { type: 'triangle', gain: 0.07 });
+      tone(1175, 0.09, { type: 'triangle', gain: 0.06, when: ctx.currentTime + 0.05 });
+    },
+    dash: () => {
+      noise(0.22, { freq: 600, slide: 2600, q: 0.9, gain: 0.22 });
+      tone(220, 0.18, { type: 'sawtooth', slide: 440, gain: 0.05, filter: 1800 });
+    },
     flap: () => {
       noise(0.16, { freq: 900, q: 0.8, gain: 0.25 });
       tone(500, 0.12, { type: 'triangle', slide: 900, gain: 0.12 });
@@ -182,7 +193,18 @@ export function createAudio(startMuted = false) {
     resume: () => tone(140, 0.2, { type: 'sawtooth', slide: 200, gain: 0.1, filter: 900 }),
     stage: () => arpeggio([62, 66, 69, 74, 78], 0.08, 'square', 0.12),
     caught: () => [67, 66, 65, 64].forEach((n, i) => tone(midi(n - 12), i === 3 ? 0.8 : 0.3, { type: 'sawtooth', gain: 0.14, filter: 1200, vibrato: i === 3 ? 6 : 0, when: ctx.currentTime + i * 0.32 })),
-    escaped: () => arpeggio([67, 71, 74, 79, 74, 79, 83], 0.09, 'square', 0.13, 0.18),
+    escaped: () => {
+      const start = ctx.currentTime;
+      const tune = [[67, 0, 0.12], [71, 0.12, 0.12], [74, 0.24, 0.12], [79, 0.36, 0.3], [76, 0.72, 0.12], [79, 0.84, 0.12], [83, 0.96, 0.6]];
+      for (const [note, at, length] of tune) {
+        tone(midi(note), length + 0.1, { type: 'square', gain: 0.11, when: start + at, filter: 3600 });
+        tone(midi(note - 12), length + 0.1, { type: 'triangle', gain: 0.12, when: start + at });
+      }
+      for (const [root, at] of [[43, 0], [48, 0.36], [55, 0.96]]) tone(midi(root - 12), 0.5, { type: 'triangle', gain: 0.3, when: start + at });
+      [0, 0.36, 0.72, 0.96].forEach((at) => noise(0.14, { type: 'bandpass', freq: 1800, q: 0.7, gain: 0.2, when: start + at }));
+      gobble(1.5, start + 1.25);
+      for (let i = 0; i < 6; i += 1) tone(midi(88 + (i % 3) * 3), 0.25, { type: 'triangle', gain: 0.04, when: start + 1.1 + i * 0.07 });
+    },
     oven: () => noise(0.7, { type: 'lowpass', freq: 600, slide: 2000, gain: 0.35 }),
     rattle: () => noise(0.08, { freq: 3000, q: 4, gain: 0.08 }),
     chop: () => {

@@ -11,7 +11,7 @@ import { drawBackdrop, drawDoorway } from './backdrops.js';
 import { drawFarmerRimmed } from './farmerArt.js';
 import { drawBanner, drawCues, drawHud } from './hud.js';
 import { ellipse, INK, TAU } from './ink.js';
-import { drawText } from './lettering.js';
+import { drawText, measureText } from './lettering.js';
 import { drawCorn, drawPropBack, drawPropFront, drawThrownKnife } from './propArt.js';
 import { drawEnd, drawHowto, drawPause, drawTitle } from './screens.js';
 import { drawTurkey, drawTurkeyRimmed } from './turkeyArt.js';
@@ -120,11 +120,17 @@ function streaks(ctx, x, y, count, length, color, t) {
   ctx.restore();
 }
 
-function drawPopups(ctx, fx, camX) {
+/**
+ * Score pop-ups rise over Gus: one spawned where he was is held from drifting back behind him,
+ * so it never lands on the farmer, and every one stays inside the screen's safe margins.
+ */
+function drawPopups(ctx, fx, camX, gx) {
   for (const pop of fx.popups) {
     const k = pop.life / pop.max;
     const scale = k < 0.15 ? 0.6 + k * 2.7 : 1;
-    drawText(ctx, pop.text, pop.x - camX, G - pop.y, { size: pop.size * scale, align: 'center', fill: pop.color, alpha: k > 0.75 ? (1 - k) * 4 : 1 });
+    const half = measureText(pop.text, pop.size) / 2 + 12;
+    const x = Math.min(VIEW.width - half, Math.max(half, Math.max(pop.x - camX, gx + 30)));
+    drawText(ctx, pop.text, x, Math.max(250, G - pop.y), { size: pop.size * scale, align: 'center', fill: pop.color, alpha: k > 0.75 ? (1 - k) * 4 : 1 });
   }
 }
 
@@ -211,7 +217,7 @@ export function drawPlayScene(ctx, state, t) {
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 
   drawCues(ctx, state, camX, t);
-  drawPopups(ctx, fx, camX);
+  drawPopups(ctx, fx, camX, gx);
 
   const danger = farmer.mode === MODE_WINDUP || farmer.mode === MODE_LUNGE ? 1 : Math.max(0, 1 - (farmer.gap - 120) / 180);
   if (danger > 0 && !turkey.hidden) {

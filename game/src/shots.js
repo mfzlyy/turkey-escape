@@ -44,6 +44,8 @@ const PREDICATES = {
   kitchen: (s) => s.stageIndex === 2 && s.banner === 0 && s.farmer.gap > 230 && s.farmer.gap < 430 && !s.turkey.hidden && !near(s, -300, 300, overhead)
     && near(s, -40, 420, (e) => e.kind === 'oven' && ovenPhase(e, s.time).stage === 'blast' && ovenPhase(e, s.time).k > 0.15)
     && near(s, -560, 740, (e) => e.kind === 'chopper' || e.kind === 'knifeRack'),
+  /** The kitchen with nothing in the way: the oven blasting, the chopping knife in view, the farmer clear, no pop-up text. */
+  kitchenClear: (s) => PREDICATES.kitchen(s) && s.fx.popups.length === 0 && near(s, -480, 700, (e) => e.kind === 'chopper'),
 };
 
 /** Build the view for the named scene: title, farm, kitchen, caught or escaped. */
@@ -61,6 +63,7 @@ export function stageShot(name, seed) {
     const record = blankRecord();
     recordRun(record, finishedRun(seed + 100, 1).state.result, false);
     const news = recordRun(record, world.state.result, false);
+    news.course = { id: world.state.seed % 10000, tries: 1, best: world.state.result.score, beaten: false, toBeat: 0 };
     return { ...base, screen: SCREEN_END, state: world.state, result: world.state.result, news, record, buttons: buttonsFor(SCREEN_END, false), clock: 1.3 };
   }
   const record = blankRecord();

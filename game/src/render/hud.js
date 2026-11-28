@@ -4,6 +4,7 @@
 // off screen, and the prompts that teach each danger the first time it shows up.
 import { FARMER, GROUND_Y, PIXELS_PER_METRE, TURKEY, VIEW } from '../config.js';
 import { MODE_SEARCH, MODE_THROW, MODE_WINDUP } from '../farmer.js';
+import { HAZARDS, MOVE_HIDE, MOVE_SLOW } from '../hazards.js';
 import { COURSE_LENGTH, STAGES } from '../stages.js';
 import { box, circle, clamp01, easeBack, ellipse, INK, limb, poly } from './ink.js';
 import { drawText, measureText } from './lettering.js';
@@ -245,24 +246,61 @@ export function drawCues(ctx, state, camX, t) {
   for (const entity of state.course.entities) {
     const sx = entity.x - camX;
     if (sx > VIEW.width + 50) break;
-    if (!entity.hint || entity.passed || sx < gx - 40 || sx > gx + 720) continue;
-    bubble(ctx, sx + entity.w / 2, GROUND_Y - (entity.kind === 'oven' ? 290 : entity.kind === 'chopper' ? 450 : 270), entity.hint, { size: 20 });
+    if (entity.hint && !entity.passed && entity !== state.hideCandidate) drawHazardHint(ctx, entity, sx, gx, turkey, t);
   }
 }
 
-/** The stage title card that sweeps in when Gus reaches a new stage. */
+/** How high above the floor each overhead hazard's drawing reaches, so its hint sits on top of it. */
+const OVERHEAD_TOP = { laundry: 266, beam: 136, knifeRack: 270 };
+
+/**
+ * A first-time hint pinned to the hazard it teaches: it pops in once the hazard is close, sits
+ * just above the thing to jump or duck under, stays inside safe margins below the HUD, and turns
+ * gold with a "NOW" when the move is due.
+ */
+function drawHazardHint(ctx, entity, sx, gx, turkey, t) {
+  const spec = HAZARDS[entity.kind];
+  const dist = sx - (gx + TURKEY.width / 2);
+  if (dist > 560 || sx + entity.w < gx - 30) return;
+  const appear = clamp01((560 - dist) / 140);
+  const due = dist < Math.max(90, turkey.speed * 0.28) && dist > -entity.w;
+  let anchor = GROUND_Y - 120;
+  if (spec.low) anchor = GROUND_Y - spec.low - 26;
+  else if (spec.high) anchor = GROUND_Y - (OVERHEAD_TOP[entity.kind] ?? 140);
+  else if (entity.kind === 'oven') anchor = GROUND_Y - 280;
+  else if (entity.kind === 'chopper') anchor = GROUND_Y - 300;
+  else if (spec.move === MOVE_HIDE) anchor = GROUND_Y - 150;
+  else if (spec.move === MOVE_SLOW) anchor = GROUND_Y - 40;
+  const text = due && spec.move !== MOVE_HIDE ? `${entity.hint}  NOW!` : entity.hint;
+  const size = 19;
+  const half = (measureText(text, size) + 34) / 2;
+  const x = Math.min(VIEW.width - 24 - half, Math.max(24 + half, sx + entity.w / 2));
+  const y = Math.max(236, anchor);
+  ctx.save();
+  ctx.globalAlpha = appear;
+  bubble(ctx, x, y + (1 - easeBack(appear)) * 30, text, { size, fill: due ? '#ffe066' : '#fff4dc', pulse: due ? Math.sin(t * 22) : 0 });
+  ctx.restore();
+}
+
+/**
+ * The stage title card: a compact tag that slides in from the right edge just under the HUD, on
+ * the side away from Gus and his jumps, so it never covers the action, the cues or the panels.
+ */
 export function drawBanner(ctx, state) {
   if (state.banner <= 0) return;
   const p = 1 - state.banner / 2.6;
-  const enter = easeBack(clamp01(p / 0.22));
-  const leave = clamp01((p - 0.8) / 0.2);
+  const enter = easeBack(clamp01(p / 0.18));
+  const leave = clamp01((p - 0.82) / 0.18);
   const stage = STAGES[state.stageIndex];
-  const x = 640 + (1 - enter) * 900 - leave * 900;
+  const w = 360;
+  const x = 1262 - w + (1 - enter) * (w + 40) + leave * (w + 40);
+  const y = 178;
   ctx.save();
-  ctx.globalAlpha = 1 - leave;
-  box(ctx, 'rgba(42,18,10,0.78)', x - 330, 136, 660, 150, 22, 5);
-  drawText(ctx, `STAGE ${state.stageIndex + 1} OF 3`, x, 160, { size: 18, align: 'center', fill: '#ffe9b0' });
-  drawText(ctx, stage.title, x, 216, { size: 54, align: 'center', fill: ['#fff7d6', STAGE_COLORS[state.stageIndex] === '#9a2f25' ? '#ff8a5a' : STAGE_COLORS[state.stageIndex]], wobble: 0.6 });
-  drawText(ctx, stage.tagline, x, 264, { size: 20, align: 'center', fill: '#9fd8ff' });
+  ctx.globalAlpha = 1 - leave * 0.6;
+  box(ctx, 'rgba(42,18,10,0.82)', x, y, w, 92, 16, 4);
+  box(ctx, STAGE_COLORS[state.stageIndex], x, y, 14, 92, 6, 0);
+  drawText(ctx, `STAGE ${state.stageIndex + 1}/3`, x + 30, y + 20, { size: 14, fill: '#ffe9b0' });
+  drawText(ctx, stage.title, x + 30, y + 50, { size: 30, fill: ['#fff7d6', STAGE_COLORS[state.stageIndex] === '#9a2f25' ? '#ff8a5a' : STAGE_COLORS[state.stageIndex]] });
+  drawText(ctx, stage.tagline, x + 30, y + 78, { size: 14, fill: '#9fd8ff' });
   ctx.restore();
 }

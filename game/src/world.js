@@ -168,7 +168,7 @@ export function createWorld(seed) {
     state.fx = createFx(newSeed);
     resetTurkey(state.turkey, 260);
     resetFarmer(state.farmer);
-    Object.assign(state, { time: 0, phase: PHASE_RUN, phaseTime: 0, ended: false, result: null, knives: [], stageIndex: 0, banner: 2.6, score: 0, streak: 0, stats: createStats(), hideCandidate: null, lastHurt: null });
+    Object.assign(state, { time: 0, phase: PHASE_RUN, phaseTime: 0, ended: false, result: null, knives: [], stageIndex: 0, banner: 2.6, score: 0, streak: 0, stats: createStats(), hideCandidate: null, lastHurt: null, cleared: new Set(), wasSprinting: false });
   }
 
   function tryHiding(controls) {
@@ -223,6 +223,13 @@ export function createWorld(seed) {
       }
       if (!entity.passed && entity.x + entity.w < box.x0) {
         entity.passed = true;
+        if ((spec.move === MOVE_JUMP || spec.move === MOVE_DUCK) && !entity.hit) {
+          events.push('clear');
+          if (!state.cleared.has(spec.move)) {
+            state.cleared.add(spec.move);
+            state.fx.popup(turkey.x, spec.move === MOVE_JUMP ? 190 : 120, spec.move === MOVE_JUMP ? 'NICE JUMP!' : 'NICE DUCK!', '#9dffd9', 30);
+          }
+        }
         if (spec.move === MOVE_TIME && !entity.hit) {
           state.stats.timedPasses += 1;
           award(SCORE.timedPass, entity.kind === 'oven' ? 'NOT TODAY, OVEN!' : 'CLOSE SHAVE!');
@@ -319,6 +326,11 @@ export function createWorld(seed) {
     if (events.includes('land')) state.fx.emit('dust', state.turkey.x - 10, 4, 6, 0.6);
     if (events.includes('jump')) state.fx.emit('dust', state.turkey.x - 20, 4, 8, 0.7);
     if (events.includes('flap')) state.fx.emit('feather', state.turkey.x - 30, state.turkey.y + 70, 5, 0.6, ['#4d2310', '#b14a20', '#f3e0b5']);
+    if (state.turkey.sprinting && !state.wasSprinting) {
+      events.push('dash');
+      state.fx.emit('dust', state.turkey.x - 40, 6, 8, 0.9);
+    }
+    state.wasSprinting = state.turkey.sprinting;
     stepKnives(dt);
     stepCorn();
     if (state.phase !== PHASE_RUN) return events;
