@@ -1,53 +1,75 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Keyboard and mouse. Held keys steer the run; presses are queued until the loop takes them, so
+// a tap between two frames is never lost and never counted twice. The pointer is tracked on the
+// 1280x720 field for hovering and clicking menu buttons.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const KEYS = {
+  jump: ['Space', 'ArrowUp', 'KeyW'],
+  duck: ['ArrowDown', 'KeyS'],
+  sprint: ['ArrowRight', 'KeyD', 'ShiftLeft', 'ShiftRight'],
+  brake: ['ArrowLeft', 'KeyA'],
+  pause: ['KeyP', 'Escape'],
+  mute: ['KeyM'],
+  confirm: ['Enter', 'NumpadEnter', 'Space'],
+  restart: ['KeyR'],
+  up: ['ArrowUp', 'KeyW'],
+  down: ['ArrowDown', 'KeyS'],
+};
+const HANDLED = new Set(Object.values(KEYS).flat());
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
+export function createInput(canvas, toField, onGesture) {
+  const held = new Set();
+  let pressed = new Set();
+  let clicks = [];
+  const pointer = { x: -1, y: -1, active: false };
 
   window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
+    if (!HANDLED.has(event.code)) return;
     event.preventDefault();
+    onGesture();
+    held.add(event.code);
+    if (!event.repeat) pressed.add(event.code);
   });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
+  window.addEventListener('keyup', (event) => held.delete(event.code));
+  window.addEventListener('blur', () => held.clear());
+  canvas.addEventListener('pointermove', (event) => {
+    Object.assign(pointer, toField(event.clientX, event.clientY), { active: true });
   });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
+  canvas.addEventListener('pointerleave', () => {
+    pointer.active = false;
   });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
+  canvas.addEventListener('pointerdown', (event) => {
+    onGesture();
+    const at = toField(event.clientX, event.clientY);
+    Object.assign(pointer, at, { active: true });
+    clicks.push(at);
   });
 
+  const isHeld = (action) => KEYS[action].some((code) => held.has(code));
+  const wasPressed = (keys, action) => KEYS[action].some((code) => keys.has(code));
+
   return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
+    pointer,
+    /** The presses and clicks since the last call. */
+    take() {
+      const taken = { keys: pressed, clicks };
+      pressed = new Set();
+      clicks = [];
       return taken;
+    },
+    pressedAction: wasPressed,
+    /** The run's controls for one step; `keys` are this frame's presses (given to the first step only). */
+    controls(keys) {
+      const jumpPressed = wasPressed(keys, 'jump');
+      const duckPressed = wasPressed(keys, 'duck');
+      return {
+        jumpPressed,
+        jumpHeld: isHeld('jump'),
+        duck: isHeld('duck'),
+        duckPressed,
+        sprint: isHeld('sprint'),
+        brake: isHeld('brake'),
+        leavePressed: jumpPressed || duckPressed || wasPressed(keys, 'sprint'),
+      };
     },
   };
 }

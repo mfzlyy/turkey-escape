@@ -1,0 +1,395 @@
+// Plays the normal game (not the ?shot= scenes) in Chrome with real key and mouse events sent
+// through the DevTools protocol, and checks what happened through the read-only ?probe hook.
+// It walks the title menu by mouse and keyboard, toggles sound, opens how-to-play, plays one run
+// with the autopilot's decisions turned into key presses (pausing and muting along the way) to
+// an ending, restarts from the end screen, tests each control on its own, lets a run end in a
+// capture, quits to the title, and reports page errors and any request that leaves the game.
+//   node tools/playtest.mjs [--base http://localhost:8080/] [--out /tmp/playtest] [--seed 4242]
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
+const base = option('base', 'http://localhost:8080/');
+const out = option('out', '/tmp/playtest');
+const seed = option('seed', '4242');
+const port = 9334;
+mkdirSync(out, { recursive: true });
+
+const profile = mkdtempSync(join(tmpdir(), 'playtest-'));
+const chrome = spawn(option('chrome', 'google-chrome'), ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--window-size=1280,720', '--autoplay-policy=no-user-gesture-required', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let ws = null;
+for (let i = 0; i < 100 && !ws; i += 1) {
+  try {
+    const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((p) => p.type === 'page');
+    if (page) ws = page.webSocketDebuggerUrl;
+  } catch {
+    await sleep(100);
+  }
+}
+const socket = new WebSocket(ws);
+await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
+let id = 0;
+const waiting = new Map();
+const problems = [];
+const requests = new Set();
+socket.addEventListener('message', (message) => {
+  const data = JSON.parse(message.data);
+  if (data.id) waiting.get(data.id)?.(data);
+  else if (data.method === 'Runtime.exceptionThrown') problems.push(`exception: ${data.params.exceptionDetails.exception?.description ?? data.params.exceptionDetails.text}`);
+  else if (data.method === 'Runtime.consoleAPICalled' && (data.params.type === 'error' || data.params.type === 'warning')) problems.push(`console.${data.params.type}: ${data.params.args.map((a) => a.value ?? a.description).join(' ')}`);
+  else if (data.method === 'Log.entryAdded' && data.params.entry.level === 'error') problems.push(`log: ${data.params.entry.text}`);
+  else if (data.method === 'Network.requestWillBeSent') {
+    const url = data.params.request.url;
+    requests.add(url.replace(/\?.*$/, ''));
+    if (!url.startsWith(base) && !url.startsWith('data:')) problems.push(`request outside the game: ${url}`);
+  }
+});
+const send = (method, params = {}) => new Promise((resolve) => {
+  id += 1;
+  waiting.set(id, resolve);
+  socket.send(JSON.stringify({ id, method, params }));
+});
+const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value;
+
+const KEYS = {
+  ArrowRight: [39, 'ArrowRight'], ArrowLeft: [37, 'ArrowLeft'], ArrowUp: [38, 'ArrowUp'], ArrowDown: [40, 'ArrowDown'],
+  Space: [32, ' '], Enter: [13, 'Enter'], Escape: [27, 'Escape'], KeyP: [80, 'p'], KeyM: [77, 'm'], KeyR: [82, 'r'],
+};
+const held = new Set();
+async function key(type, code) {
+  const [keyCode, keyName] = KEYS[code];
+  if (type === 'keyDown') held.add(code);
+  else held.delete(code);
+  await send('Input.dispatchKeyEvent', { type, code, key: keyName, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+}
+/** Resolve after the page has drawn two more frames, so the game loop has taken any queued input. */
+const frames = () => evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+async function tap(code, hold = 50) {
+  await key('keyDown', code);
+  await sleep(hold);
+  await key('keyUp', code);
+  await frames();
+}
+async function releaseAll() {
+  for (const code of [...held]) await key('keyUp', code);
+}
+async function move(x, y) {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+}
+async function click(x, y) {
+  await move(x, y);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+  await frames();
+  await sleep(60);
+}
+let shotIndex = 0;
+async function snap(label) {
+  const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
+  shotIndex += 1;
+  writeFileSync(join(out, `${String(shotIndex).padStart(2, '0')}-${label}.jpg`), Buffer.from(shot.result.data, 'base64'));
+}
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+const screen = () => evaluate('window.__probe.screen()');
+const muted = () => evaluate('window.__probe.muted()');
+const turkey = () => evaluate('(({x,y,speed,onGround,ducking,flapped,sprinting,stamina,feathers,hidden}) => ({x,y,speed,onGround,ducking,flapped,sprinting,stamina,feathers,hidden}))(window.__probe.state().turkey)');
+
+const BOT = `(async () => {
+  const pilot = await import('/src/autopilot.js');
+  const hazards = await import('/src/hazards.js');
+  window.__startBot = (options) => { window.__bot = pilot.createAutopilot(options); };
+  window.__decide = () => {
+    const s = window.__probe.state();
+    const camX = s.turkey.x - 540;
+    const view = s.course.entities.filter((e) => e.x - camX < 1280 && e.x + e.w - camX > 0);
+    const flags = {
+      ovenBlast: view.some((e) => e.kind === 'oven' && hazards.ovenPhase(e, s.time).stage === 'blast'),
+      chopperDown: view.some((e) => e.kind === 'chopper' && hazards.chopperDrop(e, s.time).drop > 0.9),
+      knife: s.knives.some((k) => !k.passed),
+      aim: s.farmer.mode === 'throw',
+      windup: s.farmer.mode === 'windup',
+      flop: s.farmer.mode === 'stunned' && s.farmer.faceplant,
+      hidden: s.turkey.hidden,
+      search: s.farmer.mode === 'search',
+      hint: view.some((e) => e.hint && !e.passed),
+    };
+    return { c: window.__bot ? window.__bot(s) : null, screen: window.__probe.screen(), phase: s.phase, ended: s.ended, time: s.time, stage: s.stageIndex, feathers: s.turkey.feathers, gap: s.farmer.gap, flags };
+  };
+  return true;
+})()`;
+
+/** Turn one autopilot decision into key downs and ups, as a player's fingers would. */
+async function press(c) {
+  if (c.jumpPressed) {
+    if (held.has('Space')) await key('keyUp', 'Space');
+    await key('keyDown', 'Space');
+  } else if (!c.jumpHeld && held.has('Space')) await key('keyUp', 'Space');
+  if (c.duckPressed) {
+    if (held.has('ArrowDown')) await key('keyUp', 'ArrowDown');
+    await key('keyDown', 'ArrowDown');
+  } else if (!c.duck && held.has('ArrowDown')) await key('keyUp', 'ArrowDown');
+  if (c.leavePressed && !c.jumpPressed && !c.duckPressed) {
+    if (held.has('ArrowRight')) await key('keyUp', 'ArrowRight');
+    await key('keyDown', 'ArrowRight');
+  } else if (c.sprint && !held.has('ArrowRight')) await key('keyDown', 'ArrowRight');
+  else if (!c.sprint && held.has('ArrowRight')) await key('keyUp', 'ArrowRight');
+  if (c.brake && !held.has('ArrowLeft')) await key('keyDown', 'ArrowLeft');
+  else if (!c.brake && held.has('ArrowLeft')) await key('keyUp', 'ArrowLeft');
+}
+
+/** Play until the run ends, with `during(info)` called on every decision. */
+async function playRun(label, during, limitSeconds = 150) {
+  const seen = {};
+  const started = Date.now();
+  let info = await evaluate('window.__decide()');
+  while ((Date.now() - started) / 1000 < limitSeconds) {
+    info = await evaluate('window.__decide()');
+    if (info.screen === 'end') break;
+    if (info.screen === 'play' && info.c) await press(info.c);
+    for (const [flag, on] of Object.entries(info.flags)) {
+      if (on && !seen[flag]) {
+        seen[flag] = info.time;
+        await snap(`${label}-${flag}`);
+      }
+    }
+    if (info.stage !== seen.lastStage) {
+      seen.lastStage = info.stage;
+      await snap(`${label}-stage${info.stage + 1}`);
+    }
+    await during?.(info);
+    await sleep(8);
+  }
+  await releaseAll();
+  return { info, seen };
+}
+
+function courseSummary(state) {
+  const kinds = {};
+  for (const e of state.course.entities) {
+    if (e.x > state.turkey.x) continue;
+    kinds[e.kind] ??= { met: 0, hit: 0 };
+    kinds[e.kind].met += 1;
+    if (e.hit) kinds[e.kind].hit += 1;
+  }
+  return kinds;
+}
+
+await send('Runtime.enable');
+await send('Network.enable');
+await send('Log.enable');
+await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await send('Page.navigate', { url: `${base}?probe&seed=${seed}` });
+for (let i = 0; i < 100 && !(await evaluate('Boolean(window.__probe)')); i += 1) await sleep(100);
+await evaluate(BOT);
+await frames();
+
+// Title: mouse hover and clicks, keyboard selection, sound switch.
+check('title screen shows first', (await screen()) === 'title');
+await move(1072, 446);
+await sleep(200);
+await snap('title-hover-howto');
+const cursor = await evaluate("document.getElementById('game').style.cursor");
+check('pointer cursor over a button', cursor === 'pointer', cursor);
+await click(1072, 446);
+check('click HOW TO PLAY opens it', (await screen()) === 'howto');
+await snap('howto');
+await tap('Escape');
+await sleep(150);
+check('Escape leaves how-to-play', (await screen()) === 'title');
+await click(1072, 446);
+await click(640, 643);
+check('click GOT IT returns to title', (await screen()) === 'title');
+await tap('ArrowDown');
+await tap('ArrowDown');
+await tap('Enter');
+await sleep(120);
+check('keyboard Down Down Enter turns sound off', (await muted()) === true);
+await snap('title-sound-off');
+await click(1072, 525);
+check('click SOUND turns it back on', (await muted()) === false);
+await tap('KeyM');
+await sleep(100);
+const mOff = await muted();
+await tap('KeyM');
+await sleep(100);
+check('M toggles sound on the title', mOff === true && (await muted()) === false);
+await click(1072, 360);
+await sleep(300);
+check('click RUN! starts a run', (await screen()) === 'play');
+if ((await screen()) !== 'play') {
+  console.log(`stopping early: the run never started. ${problems.join(' | ')}`);
+  chrome.kill();
+  process.exit(1);
+}
+await snap('run-start');
+
+// Run A: real key presses from the autopilot, hiding whenever unseen, with pause and mute along the way.
+await evaluate('window.__startBot({ skill: 1, hideBelow: 101, sprintGap: 700, seed: 3 })');
+let paused = false;
+let clickedPause = false;
+let mutedInRun = false;
+const runA = await playRun('A', async (info) => {
+  if (!paused && info.time > 6) {
+    paused = true;
+    await releaseAll();
+    await tap('KeyP');
+    await sleep(150);
+    const frozen = (await turkey()).x;
+    await sleep(500);
+    const still = (await turkey()).x;
+    check('P pauses and the run stands still', (await screen()) === 'paused' && frozen === still);
+    await snap('A-paused');
+    await tap('KeyP');
+    await sleep(100);
+    check('P resumes', (await screen()) === 'play');
+  }
+  if (!clickedPause && info.time > 11) {
+    clickedPause = true;
+    await releaseAll();
+    await click(1172, 668);
+    check('clicking the pause button pauses', (await screen()) === 'paused');
+    await click(640, 281);
+    check('clicking RESUME resumes', (await screen()) === 'play');
+  }
+  if (!mutedInRun && info.time > 14) {
+    mutedInRun = true;
+    await tap('KeyM');
+    await sleep(80);
+    const off = await muted();
+    await click(1230, 668);
+    check('M and the speaker button mute and unmute in a run', off === true && (await muted()) === false);
+  }
+});
+await tap('Enter');
+await sleep(60);
+const guarded = (await screen()) === 'end';
+const stateA = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result, stats: s.stats, x: s.turkey.x, course: s.course.entities.map(({ kind, x, hit }) => ({ kind, x, hit })) }; })()');
+await sleep(400);
+await snap('A-end');
+const kindsA = {};
+for (const e of stateA.course) {
+  if (e.x > stateA.x) continue;
+  kindsA[e.kind] ??= { met: 0, hit: 0 };
+  kindsA[e.kind].met += 1;
+  if (e.hit) kindsA[e.kind].hit += 1;
+}
+check('run A reached an end screen', (await screen()) === 'end', stateA.result ? `${stateA.result.escaped ? 'ESCAPED' : 'CAUGHT'} score ${stateA.result.score} grade ${stateA.result.grade} time ${stateA.result.time.toFixed(1)}s feathers ${stateA.result.feathers}` : 'no result');
+console.log('  run A hazards met/hit:', JSON.stringify(kindsA));
+console.log('  run A stats:', JSON.stringify(stateA.stats));
+console.log('  run A moments seen (game seconds):', JSON.stringify(runA.seen));
+check('every hazard kind came up in run A', ['fence', 'pumpkins', 'barrow', 'mud', 'laundry', 'barrel', 'beam', 'forks', 'oven', 'chopper', 'knifeRack', 'pan', 'rollingPin'].every((kind) => kindsA[kind]?.met > 0));
+check('run A hid, was searched for and snuck away', runA.seen.hidden && runA.seen.search && stateA.stats.sneaks > 0, `sneaks ${stateA.stats.sneaks}`);
+check('run A saw the oven blast and the chopper come down', runA.seen.ovenBlast && runA.seen.chopperDown);
+
+// Restart from the end screen with Enter (once its short guard has passed), then test each control.
+check('Enter pressed the moment the end screen appears is ignored', guarded);
+await sleep(400);
+await tap('Enter');
+await sleep(300);
+check('Enter on the end screen starts a new run', (await screen()) === 'play');
+await evaluate('window.__startBot(null)');
+await evaluate('window.__bot = null');
+await sleep(400);
+await key('keyDown', 'ArrowRight');
+await sleep(500);
+const dash = await turkey();
+await key('keyUp', 'ArrowRight');
+check('holding → dashes and burns stamina', dash.sprinting && dash.speed > 500 && dash.stamina < 100, `speed ${Math.round(dash.speed)} stamina ${Math.round(dash.stamina)}`);
+await key('keyDown', 'ArrowLeft');
+await sleep(400);
+const brake = await turkey();
+await key('keyUp', 'ArrowLeft');
+check('holding ← brakes', brake.speed < 260, `speed ${Math.round(brake.speed)}`);
+await key('keyDown', 'Space');
+let peak = 0;
+for (let i = 0; i < 12; i += 1) {
+  peak = Math.max(peak, (await turkey()).y);
+  await sleep(20);
+}
+await key('keyUp', 'Space');
+await sleep(80);
+await tap('Space');
+await sleep(60);
+const flap = await turkey();
+check('Space jumps, Space again in the air flaps', peak > 100 && flap.flapped, `peak ${Math.round(peak)} px, flapped ${flap.flapped}`);
+await sleep(700);
+await key('keyDown', 'ArrowDown');
+await sleep(150);
+const duck = await turkey();
+await key('keyUp', 'ArrowDown');
+check('holding ↓ ducks', duck.ducking || duck.hidden, `ducking ${duck.ducking} hidden ${duck.hidden}`);
+await snap('B-controls');
+
+// Run B: hands off until the farmer and the hazards catch Gus, then the quickest keyboard retry.
+const phase = () => evaluate('window.__probe.state().phase');
+for (let i = 0; i < 1200 && (await phase()) === 'run'; i += 1) await sleep(50);
+const caughtAt = Date.now();
+check('a hands-off run is caught', (await phase()) === 'caught');
+await tap('Enter');
+await sleep(80);
+check('Enter during the capture skips straight to the end screen', (await screen()) === 'end');
+const stateB = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result }; })()');
+await tap('Space');
+await sleep(80);
+check('a jump still mashed right after the capture does not restart unseen', (await screen()) === 'end');
+await snap('B-end');
+await sleep(600);
+await tap('KeyR');
+await sleep(120);
+check('R on the end screen retries', (await screen()) === 'play', `caught → running again in ${((Date.now() - caughtAt) / 1000).toFixed(2)} s; last feather lost to: ${stateB.result?.cause}`);
+
+// Run B2: caught again, then retry with the mouse.
+for (let i = 0; i < 1200 && (await screen()) !== 'end'; i += 1) await sleep(50);
+await sleep(700);
+await click(856, 633);
+check('click RUN AGAIN starts a new run', (await screen()) === 'play');
+await tap('Escape');
+await sleep(120);
+check('Escape pauses', (await screen()) === 'paused');
+await click(640, 509);
+check('click QUIT TO TITLE goes to the title', (await screen()) === 'title');
+await snap('title-after-quit');
+const record = await evaluate('window.__probe.record()');
+check('best score and runs are kept', record.best > 0 && record.runs >= 2, `best ${record.best} runs ${record.runs} medals ${record.medals.join(',')}`);
+await tap('Enter');
+await sleep(300);
+// Run C: never dash, so the farmer stays close and dives; jumping the dive should make him belly-flop.
+await evaluate('window.__startBot({ skill: 1, sprintGap: 0, hide: false, seed: 9 })');
+const runC = await playRun('C', null, 150);
+const stateC = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result, stats: s.stats }; })()');
+check('run C: he winds up, dives, and belly-flops when Gus jumps it', runC.seen.windup && stateC.stats.flops > 0, `flops ${stateC.stats.flops}, ${stateC.result?.escaped ? 'escaped' : 'caught'} at ${Math.round(runC.info.time)}s`);
+check('run C: he aims and throws carving knives, and Gus dodges them', runC.seen.aim && runC.seen.knife && stateC.stats.knifeDodges > 0, `dodged ${stateC.stats.knifeDodges}`);
+await sleep(300);
+await click(1102, 633);
+check('click MENU on the end screen goes to the title', (await screen()) === 'title');
+
+// Run D: an ordinary keyboard route: arrows and Space only, no hiding, a person's reaction time
+// (0.22 s to notice the farmer's "!") and timing that wobbles ±60 ms on every press.
+await sleep(300);
+await tap('Enter');
+await sleep(300);
+await evaluate('window.__startBot({ skill: 1, hide: false, reaction: 0.22, jitter: 0.06, seed: 21 })');
+const runD = await playRun('D', null, 150);
+const stateD = await evaluate('(() => { const s = window.__probe.state(); return { result: s.result }; })()');
+check('an ordinary keyboard route (no hiding, human timing) escapes', stateD.result?.escaped, stateD.result ? `${stateD.result.escaped ? 'ESCAPED' : 'CAUGHT'} in ${stateD.result.time.toFixed(1)} s, feathers ${stateD.result.feathers}, grade ${stateD.result.grade}` : 'no result');
+await snap('D-end');
+
+await sleep(300);
+const local = [...requests].filter((url) => url.startsWith(base)).map((url) => url.slice(base.length) || '/');
+console.log(`  files the page loaded: ${local.length} (${local.join(', ')})`);
+check('no page errors and no request outside the game', problems.length === 0, problems.join(' | '));
+console.log(`\n${results.filter((r) => r.ok).length}/${results.length} checks passed; screenshots in ${out}`);
+socket.close();
+chrome.kill();
+process.exit(results.every((r) => r.ok) ? 0 : 1);

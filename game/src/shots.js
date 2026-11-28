@@ -1,79 +1,70 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// turkey could move, keep clear of knives, chase the lowest corn when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_KNIFE } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// The screenshot scenes behind ?shot=. Each one plays the real game forward from a seeded course
+// with the autopilot at the controls and stops at a moment worth showing: the farmer diving at
+// Gus in the farmyard, the kitchen oven blasting while the farmer closes in, or the end of a run
+// (caught or escaped). The title shows the record of a real autopilot run, so its best score is
+// one the game actually produced. The same seed always gives the same frame.
+import { createAutopilot } from './autopilot.js';
+import { STEP } from './config.js';
+import { MODE_LUNGE, MODE_STUNNED } from './farmer.js';
+import { HAZARDS, MOVE_DUCK, ovenPhase } from './hazards.js';
+import { recordRun } from './scoring.js';
+import { buttonsFor, SCREEN_END, SCREEN_PLAY, SCREEN_TITLE } from './ui.js';
+import { createWorld, ENDING_TIME, PHASE_RUN } from './world.js';
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the knives speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the turkey and a knife. */
-const MARGIN = 10;
+const LIMIT = 60 * 200;
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the turkey into a knife; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_KNIFE) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
+function play(world, drive, stop) {
+  for (let i = 0; i < LIMIT; i += 1) {
+    if (stop(world.state)) return true;
+    world.step(STEP, drive(world.state));
+    if (world.state.ended) return stop(world.state);
   }
-  return Infinity;
+  return false;
 }
 
-/** Of the safe ways to move, the one toward the lowest corn (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let corn = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_KNIFE && (corn === null || item.y > corn.y)) corn = item;
-  }
-  const target = corn === null ? FIELD.width / 2 : corn.x + corn.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
+function blankRecord() {
+  return { best: 0, fastest: 0, furthest: 0, medals: [], runs: 0, escapes: 0, muted: false };
 }
 
-/**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
- */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
+function finishedRun(seed, skill) {
+  const world = createWorld(seed);
+  play(world, createAutopilot({ skill, seed }), (state) => state.phase !== PHASE_RUN);
+  for (let t = 0; t < ENDING_TIME + STEP; t += STEP) world.step(STEP);
+  return world;
+}
+
+const near = (s, from, to, test) => s.course.entities.some((e) => e.x > s.turkey.x + from && e.x < s.turkey.x + to && test(e));
+const overhead = (e) => HAZARDS[e.kind].move === MOVE_DUCK;
+
+const PREDICATES = {
+  farm: (s) => s.stageIndex === 0 && s.banner === 0 && s.farmer.mode === MODE_LUNGE && s.turkey.y > 40 && s.farmer.gap > 165 && !near(s, -300, 300, overhead) && near(s, 150, 650, () => true),
+  barn: (s) => s.stageIndex === 1 && s.banner === 0 && s.farmer.gap > 250 && s.farmer.sees && !s.turkey.hidden
+    && s.knives.some((k) => k.high && !k.passed && k.x > s.turkey.x - s.farmer.gap + 200 && k.x < s.turkey.x - 100) && near(s, 120, 700, () => true),
+  flop: (s) => s.stageIndex === 1 && s.banner === 0 && s.farmer.mode === MODE_STUNNED && s.farmer.faceplant && s.turkey.y > 90 && s.turkey.vy > 0 && s.farmer.gap > 120,
+  kitchen: (s) => s.stageIndex === 2 && s.banner === 0 && s.farmer.gap > 230 && s.farmer.gap < 430 && !s.turkey.hidden && !near(s, -300, 300, overhead)
+    && near(s, -40, 420, (e) => e.kind === 'oven' && ovenPhase(e, s.time).stage === 'blast' && ovenPhase(e, s.time).k > 0.15)
+    && near(s, -560, 740, (e) => e.kind === 'chopper' || e.kind === 'knifeRack'),
+};
+
+/** Build the view for the named scene: title, farm, kitchen, caught or escaped. */
+export function stageShot(name, seed) {
+  const base = { selected: 0, hover: null, muted: false, news: { best: false, fastest: false, medals: [] } };
+  if (PREDICATES[name]) {
+    const world = createWorld(seed);
+    play(world, createAutopilot({ skill: 1, seed, sprintGap: 220 }), PREDICATES[name]);
+    return { ...base, screen: SCREEN_PLAY, state: world.state, shownScore: world.shownScore(), buttons: buttonsFor(SCREEN_PLAY, false), record: blankRecord(), clock: world.state.time };
   }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
+  if (name === 'caught' || name === 'escaped') {
+    const wanted = name === 'escaped';
+    let world = finishedRun(seed, wanted ? 1 : 0.8);
+    for (let next = seed + 1; world.state.result.escaped !== wanted && next < seed + 40; next += 1) world = finishedRun(next, wanted ? 1 : 0.8);
+    const record = blankRecord();
+    recordRun(record, finishedRun(seed + 100, 1).state.result, false);
+    const news = recordRun(record, world.state.result, false);
+    return { ...base, screen: SCREEN_END, state: world.state, result: world.state.result, news, record, buttons: buttonsFor(SCREEN_END, false), clock: 1.3 };
   }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  const record = blankRecord();
+  recordRun(record, finishedRun(seed, 1).state.result, false);
+  const fresh = createWorld(seed);
+  return { ...base, screen: SCREEN_TITLE, state: fresh.state, shownScore: 0, record, buttons: buttonsFor(SCREEN_TITLE, false), clock: 0.35 };
 }

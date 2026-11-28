@@ -3,17 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Turkey Dodge</title>
+<title>Not On The Menu: a Thanksgiving getaway</title>
+<link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: knife; touch-action: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a0d08; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
   /* Read aloud, never shown: the status line screen readers announce. */
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #local-file { display: none; position: fixed; inset: 0; place-content: center; text-align: center; padding: 2rem;
+    color: #fff4dc; background: #3a1a0e; font: 600 1.2rem/1.6 system-ui, sans-serif; }
+  #local-file code { background: #1a0d08; padding: 0.15rem 0.4rem; border-radius: 0.3rem; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Turkey Dodge: move the turkey left and right to dodge falling knives and catch corn cobs"></canvas>
+<canvas id="game" tabindex="0" aria-label="Not On The Menu: run as Gus the turkey, jump, duck, dash and hide to escape Farmer Brumley through the farmyard, the barn and the kitchen"></canvas>
 <p id="status" role="status" aria-live="polite"></p>
+<div id="local-file">
+  <p>Not On The Menu is a web game: browsers will not run it straight from a file.</p>
+  <p>Serve this folder with any static server, for example <code>python3 -m http.server</code> inside it,<br>then open <code>http://localhost:8000</code>. Everything it needs is in this folder; it never goes online.</p>
+</div>
+<script>
+  // Opened by double-clicking index.html: module scripts are blocked on file:// pages, so say how to play instead.
+  if (location.protocol === 'file:') document.getElementById('local-file').style.display = 'grid';
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
